@@ -141,9 +141,12 @@ export function DataGrid({
   isDeletedRow,
   focusCell,
   onFocusedColumnChange,
+  scrollPosition,
 }: {
   columns: ResultColumn[];
   rows: Cell[][];
+  /** Optional per-tab scroll memory, restored when a refreshed grid mounts. */
+  scrollPosition?: { current: { top: number; left: number } | null };
   sort?: Sort;
   onSort?: (column: string) => void;
   rowOffset?: number;
@@ -172,6 +175,8 @@ export function DataGrid({
   // anchor === sel is a single cell; otherwise they bound a drag/shift-extended rectangle.
   const [anchor, setAnchor] = useState<{ r: number; c: number } | null>(null);
   const [sel, setSel] = useState<{ r: number; c: number } | null>(null);
+  const [jsonEditor, setJsonEditor] = useState<{ r: number; c: number; text: string; isNull: boolean } | null>(null);
+  const [jsonError, setJsonError] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ col: ResultColumn; value: Cell; expression?: 'DEFAULT' | 'NOW()' } | null>(null);
   const [editor, setEditor] = useState<{ r: number; c: number; initial: string | null; initialDefault?: boolean; initialNow?: boolean } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -230,7 +235,17 @@ export function DataGrid({
   const rowNumW = Math.max(44, String(rowOffset + rows.length).length * 8 + 18);
   const total = rowNumW + widths.reduce((a, b) => a + b, 0);
 
-  const v = useVirtualizer({ count: rows.length, getScrollElement: () => wrap.current, estimateSize: () => ROW_H, overscan: 12 });
+  const v = useVirtualizer({ count: rows.length, getScrollElement: () => wrap.current, estimateSize: () => ROW_H, overscan: 12,
+    initialOffset: scrollPosition?.current?.top ?? 0,
+  });
+
+  useLayoutEffect(() => {
+    const viewport = wrap.current;
+    const position = scrollPosition?.current;
+    if (!viewport || !position) return;
+    viewport.scrollTop = position.top;
+    viewport.scrollLeft = position.left;
+  }, [scrollPosition]);
 
   useEffect(() => {
     if (!focusCell || !rows[focusCell.row]) return;
@@ -239,11 +254,7 @@ export function DataGrid({
     setSel(selection);
     v.scrollToIndex(selection.r);
     wrap.current?.focus();
-    if (editing?.canEdit(selection.r, selection.c)) setEditor({
-      ...selection, initial: rows[selection.r][selection.c] === null ? null : cellToText(rows[selection.r][selection.c]),
-      initialDefault: editing.isDefault?.(selection.r, selection.c),
-      initialNow: editing.isNow?.(selection.r, selection.c),
-    });
+    if (editing?.canEdit(selection.r, selection.c)) openCell(selection.r, selection.c);
     // A focus request is issued only when rows are added; typing must not reopen the editor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusCell]);
@@ -264,6 +275,11 @@ export function DataGrid({
 
   function openCell(r: number, c: number) {
     const value = rows[r][c];
+    if (editing?.canEdit(r, c) && (columns[c].kind === 'json' || /^jsonb?$/i.test(columns[c].type.trim()))) {
+      setJsonEditor({ r, c, text: value === null ? '' : cellToText(value), isNull: value === null });
+      setJsonError(null);
+      return;
+    }
     if (editing?.canEdit(r, c)) setEditor({
       r, c, initial: value === null ? null : cellToText(value),
       initialDefault: editing.isDefault?.(r, c), initialNow: editing.isNow?.(r, c),
@@ -631,7 +647,11 @@ export function DataGrid({
 
   return (
     <>
-      <div className={expandRows ? "grid-wrap expand-rows" : "grid-wrap"} ref={wrap} tabIndex={0} onKeyDown={onKeyDown} onKeyDownCapture={onTabKeyDown}
+      <div className={expandRows ? "grid-wrap expand-rows" : "grid-wrap"} ref={wrap} tabIndex={0}
+        onScroll={(event) => {
+          if (scrollPosition) scrollPosition.current = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
+        }}
+        onKeyDown={onKeyDown} onKeyDownCapture={onTabKeyDown}
         onPaste={(event) => {
           if (editor || (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable="true"]')) ||
             (!editing && !tableActions?.onPasteRows)) return;
@@ -875,6 +895,36 @@ export function DataGrid({
           )}
         </div>
       )}
+      {jsonEditor && (
+        <Modal title={columns[jsonEditor.c].name} headExtra={<span className="pill">{columns[jsonEditor.c].type}</span>}
+          onClose={() => { setJsonEditor(null); setJsonError(null); }}
+          footer={<>
+            <span className="muted small">Apply stages the change. Save writes it to the database.</span>
+            <span className="spacer" />
+            <button className="btn" onClick={() => setJsonEditor(null)}>Cancel</button>
+            <button className="btn primary" disabled={!editing?.canEdit(jsonEditor.r, jsonEditor.c)} onClick={() => {
+              if (!jsonEditor.isNull) {
+                try { JSON.parse(jsonEditor.text); }
+                catch (error) { setJsonError(error instanceof Error ? error.message : 'Enter valid JSON.'); return; }
+              }
+              editing?.change(jsonEditor.r, jsonEditor.c, jsonEditor.isNull ? null : jsonEditor.text);
+              setJsonEditor(null);
+              setJsonError(null);
+            }}>Apply</button>
+          </>}>
+          {editing?.nullable(jsonEditor.c) && <label className="json-cell-null">
+            <input type="checkbox" checked={jsonEditor.isNull} onChange={(event) => {
+              setJsonEditor({ ...jsonEditor, isNull: event.target.checked }); setJsonError(null);
+            }} />SQL NULL
+          </label>}
+          <textarea className="json-cell-input" autoFocus spellCheck={false} aria-label={`Edit JSON ${columns[jsonEditor.c].name}`}
+            aria-invalid={!!jsonError} aria-describedby={jsonError ? 'json-cell-error' : undefined}
+            disabled={jsonEditor.isNull || !editing?.canEdit(jsonEditor.r, jsonEditor.c)} value={jsonEditor.text}
+            onChange={(event) => { setJsonEditor({ ...jsonEditor, text: event.target.value, isNull: false }); setJsonError(null); }} />
+          {jsonError && <p id="json-cell-error" role="alert" className="json-cell-error">{jsonError}</p>}
+        </Modal>
+      )}
+
       {viewer && (
         <Modal title={`${viewer.col.name}`} headExtra={<span className="pill">{viewer.col.type}</span>} onClose={() => setViewer(null)} narrow>
           {viewer.expression ? <div className="grid-default">{viewer.expression} — assigned by the database on Save.</div> : viewer.value === null ? (

@@ -25,9 +25,10 @@ Run this only for initial setup. Installed versions trust the embedded public ke
 
 ## Ship a version
 
-1. Run `npm run version:desktop` and choose the next stable desktop version. Choose **No** to review and commit the manifest and lockfile with your release changes, then create the matching tag. Choose **Yes** from a clean working tree to commit the version bump and create the tag locally.
-2. Push the matching tag, such as `v0.1.1`. The workflow builds the app, verifies ad-hoc signing, signs the update manifest, and creates a draft.
-3. Review and publish the draft on [GitHub Releases](https://github.com/alkaline1024/earthql/releases). Keep the DMG, ZIP and `earthql-update.json` together. The updater reads public release assets, so team members need no GitHub token. Roll forward with a higher version if a published build needs a fix.
+1. Add the next desktop version and its user-facing changes in Thai (`th`) and English (`en`) to `apps/desktop/release-notes.json`. EarthQL bundles these notes for the first launch of that version.
+2. Run `npm run version` and choose the next stable desktop version. Choose **No** to review and commit the manifest and lockfile with your release changes, then create the matching tag. Choose **Yes** from a clean working tree to commit the version bump and create the tag locally.
+3. Push the matching tag, such as `v0.1.1`. The workflow builds the app, verifies ad-hoc signing, signs the update manifest, and creates a draft.
+4. Review and publish the draft on [GitHub Releases](https://github.com/alkaline1024/earthql/releases). Keep the DMG, ZIP and `earthql-update.json` together. The updater reads public release assets, so team members need no GitHub token. Roll forward with a higher version if a published build needs a fix.
 
 ## Install and update
 

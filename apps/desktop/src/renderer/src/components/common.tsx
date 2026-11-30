@@ -77,7 +77,7 @@ export function ErrorView({ error, actions, compact, onDismiss }: { error: Error
   const tone = error.category === 'cancelled' ? 'info' : error.category === 'outcome_unknown' || error.category === 'permission' ? 'warn' : '';
   return (
     <div className={`errbox ${tone}`}>
-      <div className="e-ico">{CATEGORY_ICON[error.category] ?? '✕'}</div>
+      <div className="e-ico" aria-hidden="true">{CATEGORY_ICON[error.category] ?? '⚠︎'}</div>
       <div className="grow">
         <div className="e-title">{categoryTitle(error.category)}</div>
         <div className="e-msg">{error.message}</div>
@@ -111,6 +111,9 @@ export function Modal({
   footer,
   narrow,
   headExtra,
+  className,
+  lang,
+  closeLabel = 'Close',
 }: {
   title: ReactNode;
   onClose: () => void;
@@ -118,6 +121,9 @@ export function Modal({
   footer?: ReactNode;
   narrow?: boolean;
   headExtra?: ReactNode;
+  className?: string;
+  lang?: string;
+  closeLabel?: string;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -128,12 +134,12 @@ export function Modal({
   }, [onClose]);
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${narrow ? ' narrow' : ''}`} role="dialog" aria-modal="true">
+      <div className={`modal${narrow ? ' narrow' : ''}${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" lang={lang}>
         <div className="modal-head">
           <h2>{title}</h2>
           {headExtra}
           <span className="spacer" />
-          <button className="btn ghost icon" onClick={onClose} aria-label="Close">
+          <button className="btn ghost icon" onClick={onClose} aria-label={closeLabel}>
             ✕
           </button>
         </div>

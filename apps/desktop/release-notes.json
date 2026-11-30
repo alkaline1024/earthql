@@ -1,0 +1,36 @@
+{
+  "0.3.2": {
+    "th": [
+      "หน้าต่างมีอะไรใหม่แสดงเมื่อเปิดเวอร์ชันใหม่ครั้งแรก และเปิดดูอีกครั้งได้จากเลขเวอร์ชันในหน้า Connections หรือแถบด้านล่าง เลือกภาษาไทยหรืออังกฤษได้",
+      "เปิดหน้าต่าง Keychain จากแถบด้านล่างเพื่อตรวจสิทธิ์เข้าถึงข้อมูลรับรองของการเชื่อมต่อที่บันทึกไว้บน macOS",
+      "แก้ไขข้อมูล JSON ในหน้าต่างแยกพร้อมตรวจความถูกต้องของ JSON ก่อนนำการแก้ไขไปใช้",
+      "ดูสถานะการบันทึกจากแท็บและรายการตาราง พร้อมเก็บตำแหน่งการเลื่อนในตารางหลังบันทึก",
+      "เปิดช่องค้นหาตารางและวิวจากคีย์ลัด และปรับการเลือกตัวกรองให้ใช้ช่องที่ยังว่างอยู่ได้",
+      "แก้ตัวหมุนสถานะให้ทำงานระหว่างโหลดและบันทึก แม้เปิด Reduce Motion"
+    ],
+    "en": [
+      "See what changed on the first launch of a new version. Click the version number on the Connections screen or in the footer to reopen the notes in Thai or English.",
+      "Open Keychain from the footer to check access to credentials for saved connections on macOS.",
+      "Edit JSON in a dedicated dialog that validates the text before staging your change.",
+      "See save progress in tabs and the table list. The data grid keeps its scroll position after saving.",
+      "Use a keyboard shortcut to focus the tables and views filter, and reuse empty table filters when adding a condition.",
+      "Loading and saving spinners now rotate even when Reduce Motion is enabled."
+    ]
+  },
+  "0.3.1": {
+    "th": [
+      "เปิดดูหลายตารางได้ในแท็บตัวอย่างเดียว เมื่อแก้ไขข้อมูลหรือเปลี่ยนชื่อแท็บ ระบบจะเก็บแท็บนั้นไว้",
+      "ปิดแท็บอื่นทั้งหมดได้โดยเก็บแท็บที่ใช้งานอยู่ไว้",
+      "เลื่อนไปเซลล์ถัดไปหรือก่อนหน้าได้ระหว่างแก้ไขข้อมูลในตาราง",
+      "เริ่มสร้างตัวกรองจากคอลัมน์ที่เลือกอยู่ในตารางข้อมูลได้",
+      "EarthQL จะจำว่าคุณปิดข้อความขอสิทธิ์เข้าถึง Keychain หลังอัปเดตแล้ว"
+    ],
+    "en": [
+      "Reuse a preview tab while browsing tables. Editing or renaming the tab keeps it open.",
+      "Close all other tabs while keeping the active tab open.",
+      "Move forward and backward between cells without leaving table editing.",
+      "Start a table filter from the column currently selected in the data grid.",
+      "EarthQL remembers when you dismiss the post-update Keychain prompt."
+    ]
+  }
+}

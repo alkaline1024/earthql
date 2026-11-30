@@ -11,7 +11,8 @@ import type { TableAction } from '../../../shared/table-actions';
 import { TableImportDialog } from './TableImportDialog';
 import { ContextSubmenu } from './ContextSubmenu';
 import type { TableImportFormat } from '../../../shared/api';
-import { objectHasUnsavedChanges } from '../unsaved-changes';
+import { SaveIndicator } from './SaveIndicator';
+import { objectHasUnsavedChanges, objectIsSaving } from '../unsaved-changes';
 import { DriverIcon, EnvBadge, ErrorView, Modal, Spinner, categoryTitle } from './common';
 import { Kbd, useShortcuts } from './Shortcut';
 import { effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
@@ -34,7 +35,7 @@ export function treeNodeFullPath(node: TreeNode): string {
   return describePath(node.hasChildren ? nodePathAsContainer(node) : node.path);
 }
 
-export function Sidebar({ hidden = false }: { hidden?: boolean }) {
+export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?: () => void }) {
   const sidebarWidth = useApp((s) => s.sidebarWidth);
   const sc = useShortcuts();
   const section = useApp((s) => s.sidebarSection);
@@ -58,6 +59,26 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
   const [connectionDrop, setConnectionDrop] = useState<{ id: string; after: boolean } | null>(null);
   const [testingConnection, setTestingConnection] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
+  const filterInput = useRef<HTMLInputElement>(null);
+  const [filterFocusRequest, setFilterFocusRequest] = useState(0);
+  useEffect(() => {
+    if (!conn || !summary) return;
+    function focusObjectFilter(event: globalThis.KeyboardEvent) {
+      if (event.repeat || document.querySelector('[aria-modal="true"]') ||
+        !matchesAccelerator(event, effectiveAccelerator('sidebar-filter-objects', sc.overrides))) return;
+      event.preventDefault();
+      onShow?.();
+      setSection('items');
+      setFilterFocusRequest((request) => request + 1);
+    }
+    window.addEventListener('keydown', focusObjectFilter);
+    return () => window.removeEventListener('keydown', focusObjectFilter);
+  }, [conn, summary, onShow, setSection, sc.overrides]);
+  useEffect(() => {
+    if (!filterFocusRequest) return;
+    filterInput.current?.focus();
+    filterInput.current?.select();
+  }, [filterFocusRequest]);
   const [searchConnection, setSearchConnection] = useState<string | null>(null);
   const [schemaTool, setSchemaTool] = useState<{ profileId: string; mode: 'diagram' | 'compare' } | null>(null);
   const [split, setSplit] = useState<{ sessionId: string; name?: string } | null>(null);
@@ -263,7 +284,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
               </div>
               <div className="sidebar-items" hidden={section !== 'items'}>
               <div className="sidebar-filter">
-                <input className="input" style={{ width: '100%' }} placeholder="Filter loaded objects" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                <input ref={filterInput} className="input" style={{ width: '100%' }} placeholder="Filter loaded objects" aria-keyshortcuts={sc.aria('sidebar-filter-objects')} title={sc.hint('Filter tables and views', 'sidebar-filter-objects')} value={filter} onChange={(e) => setFilter(e.target.value)} />
                 <button className="btn small" disabled={conn.status !== 'connected'} onClick={() => setSearchConnection(activeProfileId)}>Search all…</button>
               </div>
               <div className="sidebar-item-panels">
@@ -1060,6 +1081,7 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
   const { openTab, newSqlTab, refreshTree, setTablePinned, setTableFavorites } = useApp();
   const conn = useApp((s) => s.connections[profileId]);
   const unsaved = useApp((s) => objectHasUnsavedChanges(s.tabs, s.gridDrafts, profileId, node.path, node.kind, s.unsavedStructureTabs));
+  const saving = useApp((s) => objectIsSaving(s.tabs, s.gridDrafts, profileId, node.path, node.kind, s.unsavedStructureTabs));
   const pinnedTables = useApp((s) => s.pinnedTables);
   const favorites = useApp((s) => s.tableFavorites);
   const pinProfileId = conn?.profileId ?? profileId;
@@ -1169,14 +1191,14 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
           if (!node.hasChildren && !isSelected) selection.select(node);
           setMenu({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - 240)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 300)) });
         }}
-        title={node.hasChildren ? node.name : `${node.name} (${node.kind})${unsaved ? " — Unsaved changes" : ""}`}
+        title={node.hasChildren ? node.name : `${node.name} (${node.kind})${saving ? " — Saving in progress..." : unsaved ? " — Unsaved changes" : ""}`}
       >
         <span className={`chev${open ? ' open' : ''}`}>{node.hasChildren ? '▶' : ''}</span>
         <span className="ico"><ObjectIcon kind={node.kind} /></span>
         <span className="name">{node.name}</span>
         {isPinned && <span className="pin-ico" role="img" aria-label="Pinned" title="Pinned to top">📌</span>}
         {detail && <span className="detail">{detail}</span>}
-        {unsaved && <span className="unsaved-dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" />}
+        {(saving || unsaved) && <SaveIndicator saving={saving} />}
       </div>
       {menu && (
         <TableTreeContextMenu position={menu} width={node.hasChildren ? 220 : 270}

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { version as appVersion } from '../../../../package.json';
 import {
   DRIVER_LABELS,
   secretFieldsFor,
@@ -19,6 +18,7 @@ import { useApp } from '../store';
 import { ContextSubmenu as ConnectionMenuBranch } from './ContextSubmenu';
 import { assignConnectionGroup, parseConnectionGroups, type ConnectionGroup } from '../connection-groups';
 import { DRIVER_META, DriverIcon, EnvBadge, ErrorView, Modal, Spinner, formatDuration } from './common';
+import { ReleaseNotesButton } from './ReleaseNotesDialog';
 import { useShortcuts } from './Shortcut';
 import { SidebarResizeHandle } from './SidebarResizeHandle';
 
@@ -108,7 +108,12 @@ function describe(p: ConnectionProfile): string {
   return `${p.host || '—'}:${p.port}${p.database ? ' : ' + p.database : ''}`;
 }
 
-export function ConnectionsScreen({ initialNew, initialProfileId }: { initialNew?: boolean; initialProfileId?: string }) {
+export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStart, onOpenReleaseNotes }: {
+  initialNew?: boolean;
+  initialProfileId?: string;
+  deferQuickStart?: boolean;
+  onOpenReleaseNotes: (trigger: HTMLButtonElement) => void;
+}) {
   const sidebarWidth = useApp((s) => s.sidebarWidth);
   const { profiles, loadProfiles, connections, connecting, connectErrors, connect, setScreen, moveProfile, disconnectProfile, toast } = useApp();
   const connectedProfiles = new Set(Object.values(connections).map(({ profileId }) => profileId));
@@ -441,7 +446,10 @@ export function ConnectionsScreen({ initialNew, initialProfileId }: { initialNew
         <section className="conn-about" aria-label="About EarthQL">
           <img src={import.meta.env.DEV ? "./earthql-dev.png" : "./earthql.png"} alt="" width={72} height={72} />
           <div>
-            <div className="conn-about-title"><strong>EarthQL</strong><span className="muted small">v{appVersion}</span></div>
+            <div className="conn-about-title">
+              <strong>EarthQL</strong>
+              <ReleaseNotesButton onOpen={onOpenReleaseNotes} />
+            </div>
             <p>Your databases, together in one workspace.</p>
           </div>
         </section>
@@ -499,7 +507,7 @@ export function ConnectionsScreen({ initialNew, initialProfileId }: { initialNew
           <button role="menuitem" onClick={() => { setMenu(null); setSelectedIds(profiles.map(({ profile }) => profile.id)); listRef.current?.focus(); }}>Select all</button>
           <button role="menuitem" disabled={!selectedIds.length} className="destructive" onClick={() => { setMenu(null); setDeleteIds([...selectedIds]); }}>Delete{selectedIds.length > 1 ? ` ${selectedIds.length} connections` : ' connection'}…</button>
         </div>, document.body)}
-      {quickStartOpen && <Modal narrow title="Quick Start" onClose={dismissQuickStart} footer={
+      {quickStartOpen && !deferQuickStart && <Modal narrow title="Quick Start" onClose={dismissQuickStart} footer={
         <button type="button" className="btn small" onClick={dismissQuickStart}>Skip</button>
       }>
         <div className="col">
@@ -592,7 +600,7 @@ export function ConnectionsScreen({ initialNew, initialProfileId }: { initialNew
               <img src="./earthql-q.png" alt="" width={192} height={192} />
               <span aria-hidden="true">L</span>
             </h2>
-            <span className="muted small">v{appVersion}</span>
+            <ReleaseNotesButton onOpen={onOpenReleaseNotes} />
             <p>Connect to PostgreSQL, MySQL, Databricks or Microsoft SQL Server.</p>
             <button className="btn primary" onClick={() => startNew()}>
               Add a connection

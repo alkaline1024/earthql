@@ -3,40 +3,39 @@ import { api } from "../api";
 import { Modal } from "./common";
 
 export function KeychainUpdateDialog({
-  previewCount,
-  onPreviewClose,
-}: { previewCount?: number; onPreviewClose?: () => void } = {}) {
-  const [ids, setIds] = useState<string[]>([]);
+  deferred,
+  manualIds,
+  onManualClose,
+}: { deferred?: boolean; manualIds?: string[]; onManualClose: () => void }) {
+  const [pendingIds, setPendingIds] = useState<string[]>([]);
   const [progress, setProgress] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(0);
 
   useEffect(() => {
-    if (previewCount !== undefined) return;
     void api.profiles
       .postUpdateKeychain()
-      .then((connections) => {
-        if (connections.length) setIds(connections);
-      })
+      .then(setPendingIds)
       .catch(() => undefined);
-  }, [previewCount]);
+  }, []);
 
-  if (!ids.length && previewCount === undefined) return null;
-  const count = previewCount ?? ids.length;
+  const manual = manualIds !== undefined;
+  if (deferred || (!manual && !pendingIds.length)) return null;
+  const ids = manualIds ?? pendingIds;
+  const count = ids.length;
+  const unavailable = api.platform !== "darwin";
+  const canConfirm = !unavailable && count > 0;
   const dismiss = () => {
     if (busy) return;
-    if (onPreviewClose) onPreviewClose();
-    else {
-      setIds([]);
+    setFailed(0);
+    if (manual) onManualClose();
+    if (pendingIds.length) {
+      setPendingIds([]);
       void api.profiles.dismissPostUpdateKeychain().catch(() => undefined);
     }
   };
 
   async function authorizeAll() {
-    if (previewCount !== undefined) {
-      dismiss();
-      return;
-    }
     setBusy(true);
     let failures = 0;
     for (const [index, id] of ids.entries()) {
@@ -55,14 +54,14 @@ export function KeychainUpdateDialog({
   return (
     <Modal
       narrow
-      title="One quick favor… 🥺👉👈"
+      title={manual ? "Keychain" : "One quick favor… 🥺👉👈"}
       onClose={dismiss}
       footer={
         <>
-          <button className="btn" disabled={busy} onClick={dismiss}>
-            When I connect
+          <button className="btn" autoFocus disabled={busy} onClick={dismiss}>
+            {canConfirm ? "When I connect" : "Close"}
           </button>
-          <button
+          {canConfirm && <button
             className="btn primary"
             disabled={busy || failed > 0}
             onClick={() => void authorizeAll()}
@@ -70,16 +69,20 @@ export function KeychainUpdateDialog({
             {busy
               ? `Checking ${progress} of ${count}…`
               : `Confirm all (${count})`}
-          </button>
+          </button>}
         </>
       }
     >
-      <p>
-        EarthQL uses <b>Ad-Hoc Signing</b>, so each update gets a new signature.
-        macOS may go “new app, who’s this?” and ask for{" "}
-        <b>Keychain access again</b> . Sorry for the extra clicks!
-      </p>
-      <p>Confirm now, or when you connect.</p>
+      {unavailable ? <p>Keychain access is available on macOS.</p> :
+        !count ? <p>There are no saved connections to check.</p> :
+        manual ? <p>Check Keychain access for your saved connections. macOS may ask you to authorize EarthQL.</p> :
+        <>
+          <p>
+            EarthQL uses <b>Ad-Hoc Signing</b>, so each update gets a new signature.
+            macOS may ask you to <b>authorize Keychain access again</b>.
+          </p>
+          <p>Confirm now, or when you connect.</p>
+        </>}
       {failed > 0 && (
         <p role="status">
           {failed} still need approval. Try again when connecting.

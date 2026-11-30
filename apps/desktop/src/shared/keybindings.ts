@@ -97,7 +97,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'editor-complete', label: 'Show autocomplete', category: 'SQL Query', kind: 'fixed', accelerator: 'Ctrl+Space' },
   { id: 'editor-undo', label: 'Undo', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+Z' },
   { id: 'editor-redo', label: 'Redo', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+Shift+Z' },
-  { id: 'editor-find', label: 'Find', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+F' },
+  { id: 'editor-find', label: 'Find in SQL / filter table rows', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+F' },
   { id: 'editor-comment', label: 'Toggle comment', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+/' },
   { id: 'editor-move-line-up', label: 'Move line up', category: 'SQL Query', kind: 'fixed', accelerator: 'Alt+Up' },
   { id: 'editor-move-line-down', label: 'Move line down', category: 'SQL Query', kind: 'fixed', accelerator: 'Alt+Down' },
@@ -125,6 +125,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'grid-edit-cancel', label: 'Cancel editing a cell', category: 'Data grid', kind: 'fixed', keys: '⎋' },
 
   // Lists & sidebar
+  { id: 'sidebar-filter-objects', label: 'Filter tables and views', category: 'Lists & sidebar', kind: 'app', accelerator: 'CmdOrCtrl+Shift+F' },
   { id: 'list-select-all', label: 'Select all (tables, connections)', category: 'Lists & sidebar', kind: 'fixed', keys: '⌘A' },
   { id: 'list-move', label: 'Move focus', category: 'Lists & sidebar', kind: 'fixed', keys: '↑ ↓' },
   { id: 'list-first-last', label: 'First / last item', category: 'Lists & sidebar', kind: 'fixed', keys: 'Home End' },

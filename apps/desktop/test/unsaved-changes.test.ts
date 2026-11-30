@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GridDraft, Tab } from '../src/renderer/src/store';
-import { hasUnsavedChanges, objectHasUnsavedChanges } from '../src/renderer/src/unsaved-changes';
+import { hasUnsavedChanges, objectHasUnsavedChanges, objectIsSaving } from '../src/renderer/src/unsaved-changes';
 
 const object = { database: 'demo', schema: 'public', name: 'users' };
 const tab: Tab = { id: 't1', kind: 'table', profileId: 'local', object, objectKind: 'table' };
@@ -47,5 +47,26 @@ describe('unsaved indicators', () => {
     expect(objectHasUnsavedChanges([view], { t1: draft }, 'local', object, 'view')).toBe(true);
     expect(objectHasUnsavedChanges([tab], {}, 'local', object, 'table')).toBe(false);
     expect(objectHasUnsavedChanges([], { t1: draft }, 'local', object, 'table')).toBe(false);
+  });
+});
+
+describe('saving indicators', () => {
+  it('shows saving only during an active save and returns to pending after failure', () => {
+    expect(objectIsSaving([tab], { t1: draft }, 'local', object, 'table')).toBe(false);
+    expect(objectIsSaving([tab], { t1: { ...draft, saving: true } }, 'local', object, 'table')).toBe(true);
+    expect(objectIsSaving([tab], { t1: { ...draft, saving: false, error: { category: 'unknown', message: 'Failed' } } }, 'local', object, 'table')).toBe(false);
+    expect(objectIsSaving([tab], {}, 'local', object, 'table')).toBe(false);
+  });
+  it('finds saving in another tab of the same object without marking other objects or connections', () => {
+    const tabs = [tab, { ...tab, id: 't2' }];
+    const drafts = { t2: { ...draft, saving: true } };
+    expect(objectIsSaving(tabs, drafts, 'local', object, 'table')).toBe(true);
+    expect(objectIsSaving(tabs, drafts, 'remote', object, 'table')).toBe(false);
+    expect(objectIsSaving(tabs, drafts, 'local', { ...object, schema: 'other' }, 'table')).toBe(false);
+  });
+  it('handles structure saves independently from cell edits', () => {
+    expect(objectIsSaving([tab], {}, 'local', object, 'table', { t1: 'saving' })).toBe(true);
+    expect(objectIsSaving([tab], {}, 'local', object, 'table', { t1: true })).toBe(false);
+    expect(objectIsSaving([], {}, 'local', object, 'table', { t1: 'saving' })).toBe(false);
   });
 });

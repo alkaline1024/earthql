@@ -7,6 +7,7 @@ import type { BuiltStatement, ColumnInfo, GridChanges, GridRowDelete, GridRowUpd
 export const MAX_GRID_UPDATE_ROWS = 1000;
 
 const TEXT = /^(?:(?:n?varchar|n?char|character(?: varying)?)\s*(?:\(\s*(?:\d+|max)\s*\))?|(?:tiny|medium|long)?text|uuid|uniqueidentifier)$/i;
+const JSON_TYPE = /^jsonb?$/i;
 const INTEGER = /^(?:tinyint|smallint|mediumint|int|integer|bigint)\s*(?:\(\s*\d+\s*\))?(?:\s+unsigned)?$/i;
 const DECIMAL = /^(?:decimal|numeric)\s*(?:\(\s*\d+\s*(?:,\s*\d+\s*)?\))?(?:\s+unsigned)?$/i;
 const OTHER_SCALARS = /^(?:real|float(?:\(\d+\))?|double(?: precision)?|money|smallmoney|bool|boolean|bit|date|(?:datetime2?|datetimeoffset|smalldatetime|time|timestamp)(?:\(\d+\))?(?: (?:with|without) time zone)?)$/i;
@@ -26,7 +27,7 @@ export function gridPrimaryKey(structure: TableStructure): ColumnInfo[] | null {
 export function canEditGridColumn(column: ColumnInfo, key: ColumnInfo[]): boolean {
   const type = column.type.trim();
   return !column.isGenerated && !column.isIdentity && !key.some((part) => part.name === column.name) &&
-    [TEXT, INTEGER, DECIMAL, OTHER_SCALARS].some((kind) => kind.test(type));
+    [TEXT, INTEGER, DECIMAL, OTHER_SCALARS, JSON_TYPE].some((kind) => kind.test(type));
 }
 
 export function canEditGridInsertColumn(column: ColumnInfo): boolean {
@@ -57,6 +58,10 @@ function validateValue(column: ColumnInfo, value: unknown): asserts value is str
   if (value === null && column.nullable !== false) return;
   if (typeof value !== 'string') throw makeError('config', `${column.name} requires a value.`);
   const type = column.type.trim();
+  if (JSON_TYPE.test(type)) {
+    try { JSON.parse(value); } catch { throw makeError('config', `Enter valid JSON for ${column.name}.`); }
+    return;
+  }
   const valid = INTEGER.test(type) ? /^[+-]?\d+$/.test(value.trim()) :
     DECIMAL.test(type) ? /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim()) :
     /^(?:real|float|double|money|smallmoney)\b/i.test(type) ? /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(value.trim()) :

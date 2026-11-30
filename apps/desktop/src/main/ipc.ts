@@ -85,7 +85,7 @@ export function registerIpc(sessions: SessionManager): void {
     recordLaunchVersion(app.getVersion(), false);
   });
   handle('profiles:authorizeKeychain', null, (id: string) => {
-    if (!app.isPackaged || process.platform !== 'darwin') return;
+    if (process.platform !== 'darwin') return;
     const profile = loadProfiles().find((candidate) => candidate.id === id);
     if (!profile) return;
     // Reading triggers macOS authorization when required. No credentials cross IPC.

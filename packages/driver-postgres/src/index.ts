@@ -97,6 +97,7 @@ export class PostgresDialect extends Dialect {
     return [p.schema ?? 'public', p.name];
   }
   gridUpdateMatch(column: ColumnInfo, placeholder: string, compareOriginal: boolean): string {
+    if (compareOriginal && /^jsonb?$/i.test(column.type.trim())) return `${this.quoteIdent(column.name)}::text COLLATE "C" = ${placeholder}`;
     if (compareOriginal && isGridText(column)) return `${this.quoteIdent(column.name)} COLLATE "C" = ${placeholder}`;
     return super.gridUpdateMatch(column, placeholder, compareOriginal);
   }

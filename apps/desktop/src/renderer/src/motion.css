@@ -18,6 +18,17 @@
   transform: rotate(90deg);
 }
 
+/* Keep loading indicators active while optional interface motion is reduced. */
+.spinner,
+.connection-switcher-item[aria-busy="true"]::after,
+.env[aria-busy="true"]::before {
+  animation: motion-spin 700ms linear infinite;
+}
+
+@keyframes motion-spin {
+  to { rotate: 360deg; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   :root {
     --motion-quick: 100ms;
@@ -77,12 +88,6 @@
     animation: motion-toast var(--motion-standard) var(--motion-ease);
   }
 
-  .spinner,
-  .connection-switcher-item[aria-busy="true"]::after,
-  .env[aria-busy="true"]::before {
-    animation: motion-spin 700ms linear infinite;
-  }
-
   @keyframes motion-reveal {
     from { opacity: .72; }
   }
@@ -93,9 +98,5 @@
 
   @keyframes motion-toast {
     from { opacity: .65; transform: translateY(4px); }
-  }
-
-  @keyframes motion-spin {
-    to { rotate: 360deg; }
   }
 }

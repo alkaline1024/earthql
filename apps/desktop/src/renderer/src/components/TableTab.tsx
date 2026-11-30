@@ -38,6 +38,7 @@ import { ContextBar } from './ContextBar';
 import { ErrorView, Modal, Spinner, StateView, formatDuration, plural } from './common';
 import { ExportDialog } from './ExportDialog';
 import { TableImportDialog } from './TableImportDialog';
+import { effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
 import { useShortcuts } from './Shortcut';
 
 interface OpDef {
@@ -314,8 +315,10 @@ function DataView({
   const lastBrowse = useRef<BrowseRequest | null>(null);
   const [importFormat, setImportFormat] = useState<TableImportFormat | null>(null);
   const [gridEpoch, setGridEpoch] = useState(0);
+  const gridScrollPosition = useRef<{ top: number; left: number } | null>(null);
   const backupVersion = useApp((s) => s.backupVersion);
   const draft = useApp((s) => s.gridDrafts[tabId]);
+  const [dismissedSaveError, setDismissedSaveError] = useState<ErrorInfo>();
   const setDraft = useApp((s) => s.setGridDraft);
   const toast = useApp((s) => s.toast);
   useEffect(() => {
@@ -362,9 +365,23 @@ function DataView({
   const deleteCount = Object.keys(draft?.deletes ?? {}).length;
   const isDeletedRow = (row: number) => !!rowKeys[row] && !!draft?.deletes?.[gridRowId(rowKeys[row])];
   const saving = !!draft?.saving;
+  // Let fast saves finish immediately, but keep their feedback readable on screen.
+  const [saveProgressVisible, setSaveProgressVisible] = useState(false);
+  const saveProgressStarted = useRef(0);
+  useEffect(() => {
+    if (saving) {
+      saveProgressStarted.current = performance.now();
+      setSaveProgressVisible(true);
+      return;
+    }
+    const remaining = Math.max(0, 1100 - (performance.now() - saveProgressStarted.current));
+    const timer = window.setTimeout(() => setSaveProgressVisible(false), remaining);
+    return () => window.clearTimeout(timer);
+  }, [saving]);
+  const showSaveProgress = saving || saveProgressVisible;
   const unknownOutcome = draft?.error?.category === 'outcome_unknown';
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preserveScroll = false) => {
     const request = { object, filters, sort, offset, pageSize };
     lastBrowse.current = request;
     setFocusCell(undefined);
@@ -376,6 +393,7 @@ function DataView({
     try {
       const response = await api.data.browse(profileId, request);
       if (lastBrowse.current !== request) return;
+      if (!preserveScroll) gridScrollPosition.current = null;
       setResult(response);
       setGridEpoch((previous) => previous + 1);
     } catch (e) {
@@ -436,7 +454,7 @@ function DataView({
       }
       setDraft(tabId, undefined);
       toast('ok', `Saved ${update.rowsAffected ?? rowCount} ${(update.rowsAffected ?? rowCount) === 1 ? 'row' : 'rows'}.`);
-      await load();
+      await load(true);
     } catch (err) {
       const info = errorInfo(err);
       noteError(profileId, info);
@@ -619,20 +637,28 @@ function DataView({
   useEffect(() => {
     if (!active) return;
     function openFilter(event: KeyboardEvent) {
-      if (event.key.toLowerCase() !== 'f' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat) return;
+      if (event.repeat || !matchesAccelerator(event, effectiveAccelerator('editor-find', sc.overrides))) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
-      const index = selectedFilterColumn
+      let index = selectedFilterColumn
         ? draftFilters.findIndex((filter) => filter.column === selectedFilterColumn && filter.op !== 'raw')
         : draftFilters.length ? 0 : -1;
       if (index < 0) {
-        setDraftFilters((current) => [...current, { column: defaultFilterColumn, op: '=', value: '' }]);
+        const emptyIndex = draftFilters.findIndex((filter) => !filter.applied && !filter.value?.trim() && !filter.value2?.trim()
+          && (filter.op === 'raw' || OPS.some(({ op, needsValue }) => op === filter.op && needsValue)));
+        const nextFilter: DraftFilter = { column: defaultFilterColumn, op: '=', value: '' };
+        if (emptyIndex >= 0) {
+          index = emptyIndex;
+          setDraftFilters((current) => current.map((filter, i) => i === emptyIndex ? { ...nextFilter, join: filter.join } : filter));
+        } else {
+          setDraftFilters((current) => [...current, nextFilter]);
+        }
       }
       setFocusFilter({ index: index < 0 ? draftFilters.length : index });
     }
     window.addEventListener('keydown', openFilter);
     return () => window.removeEventListener('keydown', openFilter);
-  }, [active, defaultFilterColumn, draftFilters, selectedFilterColumn]);
+  }, [active, defaultFilterColumn, draftFilters, selectedFilterColumn, sc.overrides]);
   useEffect(() => {
     if (!focusFilter) return;
     const row = filterPanel.current?.querySelectorAll('.filter-row')[focusFilter.index];
@@ -710,7 +736,7 @@ function DataView({
       <div className="toolbar">
         <button
           className="btn small"
-          onClick={addFilter} title="Add filter (⌘F)"
+          onClick={addFilter} title={sc.hint('Add filter', 'editor-find')}
           disabled={columnNames.length === 0}
         >
           ＋ Filter
@@ -762,7 +788,11 @@ function DataView({
           </button>
         </span>
       </div>
-      {draft?.error && <ErrorView error={draft.error} compact />}
+      {draft?.error && draft.error !== dismissedSaveError && (
+        <div className="grid-save-error">
+          <ErrorView error={draft.error} compact onDismiss={() => setDismissedSaveError(draft.error)} />
+        </div>
+      )}
       {filterName !== null && <Modal title="Save filters" narrow onClose={() => setFilterName(null)}>
         <form onSubmit={(event) => {
           event.preventDefault();
@@ -902,6 +932,15 @@ function DataView({
         </div>
       )}
 
+      <div className={`grid-save-progress${showSaveProgress ? ' is-saving' : ''}`} aria-hidden={!showSaveProgress}>
+        <div className="grid-save-progress-clip">
+          <div className={`grid-save-progress-bar ${saving ? 'is-pending' : draft?.error ? 'is-error' : 'is-saved'}`} role="status" aria-live="polite" aria-atomic="true">
+            {saving ? <Spinner /> : <span aria-hidden="true">{draft?.error ? '!' : '✓'}</span>}
+            <span>{saving ? 'Saving in progress...' : draft?.error ? 'Saving failed' : 'Saved'}</span>
+          </div>
+        </div>
+      </div>
+
       {error ? (
         <div style={{ padding: 16 }}>
           <ErrorView error={error} actions={<button className="btn small" onClick={() => void load()}>Try again</button>} />
@@ -915,6 +954,7 @@ function DataView({
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', opacity: loading ? 0.55 : 1 }}>
           <DataGrid
             key={gridEpoch}
+            scrollPosition={gridScrollPosition}
             columns={result.columns}
             rows={displayedRows}
             isNewRow={(row) => row >= result.rows.length}

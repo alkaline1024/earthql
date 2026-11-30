@@ -15,10 +15,13 @@ import { KeychainUpdateDialog } from './KeychainUpdateDialog';
 import { FeedbackDialog } from './FeedbackDialog';
 import { SettingsDialog } from './SettingsDialog';
 import { NotificationsButton } from './NotificationsButton';
+import { ReleaseNotesButton, ReleaseNotesDialog } from './ReleaseNotesDialog';
 import { UpdateButton } from './UpdateButton';
 import { Modal } from './common';
 import { Keys, useShortcuts } from './Shortcut';
 import { effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
+
+const releaseNotesSeenKey = `earthql.releaseNotesSeen.${appVersion}`;
 
 function GearIcon() {
   return (
@@ -79,7 +82,26 @@ function MountedTab({ tab, host, visible, active }: { tab: Tab; host: HTMLDivEle
 }
 
 export function App() {
-  const [keychainPreview, setKeychainPreview] = useState(false);
+  const [keychainOpen, setKeychainOpen] = useState(false);
+  const [releaseNotesOpen, setReleaseNotesOpen] = useState(() => {
+    try { return localStorage.getItem(releaseNotesSeenKey) !== 'true'; }
+    catch { return true; }
+  });
+  const releaseNotesTrigger = useRef<HTMLButtonElement | null>(null);
+
+  function openReleaseNotes(trigger: HTMLButtonElement) {
+    releaseNotesTrigger.current = trigger;
+    setReleaseNotesOpen(true);
+  }
+
+  function dismissReleaseNotes() {
+    setReleaseNotesOpen(false);
+    releaseNotesTrigger.current?.focus();
+    releaseNotesTrigger.current = null;
+    try { localStorage.setItem(releaseNotesSeenKey, 'true'); }
+    catch { /* The dialog can still be dismissed in this session. */ }
+  }
+
   const sc = useShortcuts();
   useEffect(() => {
     const clearDrag = () => useApp.getState().setDraggedTabId(null);
@@ -254,10 +276,11 @@ export function App() {
       {import.meta.env.DEV && <div className="dev-corner" aria-label="Developer Mode"><span>DEV</span></div>}
       <div className="app-content">
       {screen === 'connections' ? (
-        <ConnectionsScreen key={newRequested} initialNew={!editProfileId && newRequested > 0} initialProfileId={editProfileId} />
+        <ConnectionsScreen key={newRequested} initialNew={!editProfileId && newRequested > 0} initialProfileId={editProfileId}
+          deferQuickStart={releaseNotesOpen} onOpenReleaseNotes={openReleaseNotes} />
       ) : (
         <>
-          <Sidebar hidden={sidebarHidden} />
+          <Sidebar hidden={sidebarHidden} onShow={() => setSidebarHidden(false)} />
           <main className={sidebarHidden ? "main sidebar-collapsed" : "main"}>
             <div className={`main-split${splitPane ? ' has-split' : ''}${splitVertical ? ' vertical' : ''}`} ref={mainSplitRef}>
               {splitFirst && <>{splitPaneEl}{splitDividerEl}</>}
@@ -316,11 +339,9 @@ export function App() {
           </svg>
           Feedback &amp; Bug Report
         </button>
-        {import.meta.env.DEV ? (
-          <button className="btn small ghost no-drag muted" title="Preview post-update Keychain dialog" onClick={() => setKeychainPreview(true)}>v{appVersion}</button>
-        ) : (
-          <span className="muted small" title={`EarthQL version ${appVersion}`}>v{appVersion}</span>
-        )}
+        <ReleaseNotesButton onOpen={openReleaseNotes} />
+        <button type="button" className="btn small ghost no-drag muted" aria-haspopup="dialog"
+          title="Review Keychain access" onClick={() => setKeychainOpen(true)}>Keychain</button>
         <span className="spacer" />
         <UpdateButton />
         <NotificationsButton />
@@ -345,10 +366,11 @@ export function App() {
         </Modal>
       )}
       {feedback && <FeedbackDialog screenshot={feedback.screenshot} onClose={() => { feedbackOpen.current = false; setFeedback(null); }} />}
-      <KeychainUpdateDialog />
-      {import.meta.env.DEV && keychainPreview && <KeychainUpdateDialog previewCount={profiles.length || 4} onPreviewClose={() => setKeychainPreview(false)} />}
+      {releaseNotesOpen && <ReleaseNotesDialog version={appVersion} onClose={dismissReleaseNotes} />}
+      <KeychainUpdateDialog deferred={releaseNotesOpen}
+        manualIds={keychainOpen ? profiles.map(({ profile }) => profile.id) : undefined}
+        onManualClose={() => setKeychainOpen(false)} />
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
-      <span hidden>{profiles.length}</span>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSPropert
 import { describePath } from '@earthql/core';
 import { connectionName, profileOf, useApp, type PaneId, type Tab } from '../store';
 import { TAB_GROUP_COLORS, type TabGroup } from '../tab-groups';
+import { SaveIndicator } from './SaveIndicator';
 import { hasUnsavedChanges } from '../unsaved-changes';
 import { ContextSubmenu } from './ContextSubmenu';
 import { Modal } from './common';
@@ -353,6 +354,7 @@ export function TabBar({ pane = 'main' }: { pane?: PaneId }) {
   function renderTab(tab: Tab) {
     const profile = profileOf(tab.profileId)?.profile;
     const title = tabTitle(tab);
+    const saving = !!gridDrafts[tab.id]?.saving || unsavedStructureTabs[tab.id] === 'saving';
     const unsaved = hasUnsavedChanges(gridDrafts[tab.id]) || !!unsavedStructureTabs[tab.id];
     const detail = tab.kind === 'table' ? describePath(tab.object) : title;
     const subtitle = tab.kind === 'table' ? describePath({ ...tab.object, name: '' }).replace(/\.$/, '') : '';
@@ -385,7 +387,7 @@ export function TabBar({ pane = 'main' }: { pane?: PaneId }) {
         <span className="t-title">
           <span className="t-name-line">
             <span className="t-name" style={tab.preview ? { fontStyle: 'italic' } : undefined}>{title}</span>
-            {unsaved && <span className="unsaved-dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" />}
+            {(saving || unsaved) && <SaveIndicator saving={saving} />}
           </span>
           <div className="t-sub">{tab.kind === 'table' ? profile?.name : connectionName(tab.profileId)}{subtitle ? ` · ${subtitle}` : ''}</div>
         </span>

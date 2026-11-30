@@ -104,6 +104,7 @@ export class MysqlDialect extends Dialect {
     const name = this.quoteIdent(column.name);
     if (compareOriginal && isGridText(column)) return `CAST(CONVERT(${name} USING utf8mb4) AS BINARY) = CAST(${placeholder} AS BINARY)`;
     const type = column.type.trim();
+    if (/^json$/i.test(type)) return `${name} = CAST(${placeholder} AS JSON)`;
     if (/^(?:tinyint|smallint|mediumint|int|integer|bigint)\b/i.test(type)) {
       return `${name} = CAST(${placeholder} AS ${/\bunsigned\b/i.test(type) ? 'UNSIGNED' : 'SIGNED'})`;
     }
@@ -273,6 +274,7 @@ class MysqlConnection implements DriverConnection {
       supportBigNumbers: true,
       bigNumberStrings: true,
       decimalNumbers: false,
+      jsonStrings: true, // Preserve JSON number precision and the original text for grid editing.
       dateStrings: true,
       multipleStatements: false,
       charset: 'utf8mb4',

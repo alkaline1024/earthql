@@ -138,7 +138,7 @@ export class MssqlDialect extends Dialect {
     return `CAST(${placeholder} AS ${type})`;
   }
   gridUpdateMatch(column: ColumnInfo, placeholder: string, compareOriginal: boolean): string {
-    if (compareOriginal && isGridText(column)) {
+    if (compareOriginal && (isGridText(column) || /^json$/i.test(column.type.trim()))) {
       // Comparing bytes plus length makes case and trailing spaces significant.
       const text = `CONVERT(NVARCHAR(MAX), ${this.quoteIdent(column.name)})`;
       return `CONVERT(VARBINARY(MAX), ${text}) = CONVERT(VARBINARY(MAX), ${placeholder}) AND DATALENGTH(${text}) = DATALENGTH(${placeholder})`;
