@@ -264,7 +264,7 @@ export function registerIpc(sessions: SessionManager): void {
     return importTable(sessions, token, mapping as any, emptyAsNull);
   });
   handle('tableFiles:release', null, (token: string) => releaseTableImport(token));
-  handle('tableFiles:cancel', null, (id: string) => cancelTableFileJob(id, sessions));
+  handle('tableFiles:cancel', null, (id: string) => cancelTableFileJob(id));
 
   // --- export -----------------------------------------------------------------
   handle('export:run', null, async (exportId: string, scope, opts) => {

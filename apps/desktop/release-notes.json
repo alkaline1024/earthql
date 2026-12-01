@@ -1,4 +1,22 @@
 {
+  "0.3.3": {
+    "th": [
+      "นำเข้าไฟล์ SQL ขนาดใหญ่แบบสตรีม รองรับไฟล์ .sql และ GZIP พร้อมแถบความคืบหน้า",
+      "สั่งนำเข้าให้ทำงานเบื้องหลังได้ด้วยปุ่ม Run in Background และหยุดการนำเข้าได้ทุกเมื่อ",
+      "การนำเข้า MySQL ที่เป็นข้อมูลล้วนทำงานเป็นธุรกรรมเดียว หากเกิดข้อผิดพลาดหรือยกเลิกก่อนคอมมิต ระบบจะย้อนการเปลี่ยนแปลงทั้งหมด",
+      "เมื่อนำเข้าดัมพ์ MySQL ระบบจะแทนชื่อฐานข้อมูลต้นทางด้วยฐานข้อมูลที่เลือก และแจ้งให้ทราบก่อนนำเข้า",
+      "ส่งออกตาราง MySQL ที่อ้างอิงตัวเองโดยเรียงแถวตามความสัมพันธ์ เพื่อให้นำเข้ากลับได้โดยไม่ผิดข้อจำกัด",
+      "แสดงขีดจำกัดขนาดไฟล์ CSV และ JSON ในหน้าต่างนำเข้า และปรับปรุงการแยกคำสั่ง SQL ให้แม่นยำขึ้น"
+    ],
+    "en": [
+      "Import large SQL files by streaming. Both .sql and GZIP files are supported, with a progress bar.",
+      "Send an import to the background with Run in Background, and stop it at any time.",
+      "Data-only MySQL imports run in a single transaction. An error or cancellation before commit rolls everything back.",
+      "When importing a MySQL dump, references to the source database are rewritten to the selected database, and you are told before the import starts.",
+      "Exporting MySQL tables that reference themselves now orders rows by their relationships, so the file imports back without constraint errors.",
+      "The import dialog shows the CSV and JSON size limit, and SQL statement splitting is more accurate."
+    ]
+  },
   "0.3.2": {
     "th": [
       "หน้าต่างมีอะไรใหม่แสดงเมื่อเปิดเวอร์ชันใหม่ครั้งแรก และเปิดดูอีกครั้งได้จากเลขเวอร์ชันในหน้า Connections หรือแถบด้านล่าง เลือกภาษาไทยหรืออังกฤษได้",

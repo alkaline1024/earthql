@@ -570,7 +570,7 @@ class PostgresConnection implements DriverConnection {
         begin: () => client.query('BEGIN'),
         update: async (statement) => (await client.query(statement.sql, statement.params?.map(({ value }) => value))).rowCount ?? undefined,
         commit: () => client.query('COMMIT'),
-        rollback: async () => { try { await client.query('ROLLBACK'); } catch { discard = true; } },
+        rollback: async () => { try { await client.query('ROLLBACK'); } catch (error) { discard = true; throw error; } },
         classifyError: (error) => this.classifyError(error),
       });
     } finally {

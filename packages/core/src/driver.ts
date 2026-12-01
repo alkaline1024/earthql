@@ -65,6 +65,8 @@ export interface DriverConnection {
   openExplainCursor?(stmt: StatementInput, ctx: ExecContext, opts?: CursorOptions): QueryCursor;
   /** Apply grid statements on a single connection in an atomic transaction. */
   applyGridUpdates?(object: ObjectPath, statements: StatementInput[]): Promise<void>;
+  /** Run data-only writes on one connection after locking and verifying the target tables. */
+  withInnoDbTransaction?<T>(database: string, tables: string[], run: (execute: (statement: StatementInput) => Promise<number>) => Promise<T>): Promise<T>;
   /** Execute a compiled table-management batch on one database session. */
   executeTableStatements?(object: ObjectPath, statements: string[], options: { disableForeignKeys: boolean; cleanupSql?: string }): Promise<void>;
   /** Default execution context (profile database / catalog / schema). */

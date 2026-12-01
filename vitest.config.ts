@@ -15,6 +15,6 @@ export default defineConfig({
   },
   test: {
     include: ['packages/*/test/**/*.test.ts', 'apps/desktop/test/**/*.test.ts'],
-    exclude: ['packages/*/test/**/*.integration.test.ts'],
+    exclude: ['**/*.integration.test.ts'],
   },
 });

@@ -179,7 +179,8 @@ export async function executeAtomicGridUpdates(statements: StatementInput[], tra
       }
     }
   } catch (error) {
-    await transaction.rollback().catch(() => undefined);
+    try { await transaction.rollback(); }
+    catch { throw makeError('outcome_unknown', 'The database did not confirm the rollback. Refresh to verify the stored values before editing again.'); }
     throw error;
   }
   try {
@@ -286,7 +287,7 @@ export async function runGridSave(conn: DriverConnection, structure: TableStruct
     if (changes.updates.some(({ key }) => deletedIds.has(gridRowId(key)))) {
       throw makeError('config', 'A row cannot be updated and deleted in the same Save.');
     }
-    if (structure.gridUpdate && conn.applyGridUpdates) {
+    if (conn.applyGridUpdates && (structure.gridUpdate || (!updates.length && !deletes.length))) {
       await conn.applyGridUpdates(structure.object, [...updates, ...deletes, ...inserts]);
       return { status: 'ok', rowsAffected: count, durationMs: Date.now() - started };
     }

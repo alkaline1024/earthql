@@ -23,6 +23,11 @@ export function statementAt(statements: SplitStatement[], cursor: number): Split
  * Comment-only fragments are dropped.
  */
 export function splitStatements(text: string, driver: DriverId): SplitStatement[] {
+  return scanSqlChunk(text, driver, true, true).statements;
+}
+
+/** Scan complete statements, leaving the unfinished suffix for the next chunk. */
+export function scanSqlChunk(text: string, driver: DriverId, final: boolean, startsLine: boolean): { statements: SplitStatement[]; consumed: number } {
   const out: SplitStatement[] = [];
   let i = 0;
   let stmtStart = 0;
@@ -90,29 +95,33 @@ export function splitStatements(text: string, driver: DriverId): SplitStatement[
       continue;
     }
     // GO batch separator: a line consisting only of GO (case-insensitive)
-    if (driver === 'mssql' && (c === 'G' || c === 'g') && atLineStart(text, i)) {
-      const m = /^go[ \t]*(?:\r?\n|$)/i.exec(text.slice(i, i + 8));
-      if (m) {
+    if (driver === 'mssql' && (c === 'G' || c === 'g') && atLineStart(text, i, startsLine)) {
+      let end = i + 2;
+      if (text[i + 1]?.toLowerCase() !== 'o') { i++; continue; }
+      while (text[end] === ' ' || text[end] === '\t') end++;
+      if (text[end] === '\r' && text[end + 1] === '\n') end++;
+      const separator = text[end] === '\n' || (final && end === n);
+      if (separator) {
         push(i);
-        i += m[0].length;
+        i = end + Number(end < n);
         stmtStart = i;
         continue;
       }
     }
     i++;
   }
-  push(n);
-  return out;
+  if (final) push(n);
+  return { statements: out, consumed: final ? n : stmtStart };
 }
 
 function isIdentChar(ch: string | undefined): boolean {
   return !!ch && /[A-Za-z0-9_]/.test(ch);
 }
 
-function atLineStart(text: string, i: number): boolean {
+function atLineStart(text: string, i: number, startsLine: boolean): boolean {
   let j = i - 1;
   while (j >= 0 && (text[j] === ' ' || text[j] === '\t')) j--;
-  return j < 0 || text[j] === '\n';
+  return j < 0 ? startsLine : text[j] === '\n';
 }
 
 function skipQuoted(text: string, i: number, q: string, driver: DriverId): number {

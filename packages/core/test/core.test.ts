@@ -9,6 +9,7 @@ import {
   redact,
   buildGridDeletes,
   splitStatements,
+  scanSqlChunk,
   statementAt,
   toCsv,
   toHtmlTable,
@@ -26,6 +27,16 @@ import { mssqlDialect } from '@earthql/driver-mssql';
 import { databricksDialect } from '@earthql/driver-databricks';
 
 describe('splitStatements', () => {
+  it('keeps incomplete statements and SQL Server GO lines in the streaming suffix', () => {
+    const text = "SELECT 1; SELECT 'a;b'\nGO";
+    const first = scanSqlChunk(text, 'mssql', false, true);
+    expect(first.statements.map(({ sql }) => sql)).toEqual(['SELECT 1']);
+    expect(text.slice(first.consumed)).toBe(" SELECT 'a;b'\nGO");
+    const next = scanSqlChunk(text.slice(first.consumed) + '\r\nSELECT 2', 'mssql', false, false);
+    expect(next.statements.map(({ sql }) => sql)).toEqual(["SELECT 'a;b'"]);
+    expect(scanSqlChunk(' GO\n', 'mssql', false, false).consumed).toBe(0);
+    expect(scanSqlChunk('SELECT 2', 'mssql', true, true).statements[0].sql).toBe('SELECT 2');
+  });
   it('splits on semicolons outside quotes and comments', () => {
     const s = splitStatements(`select ';' as a; -- c;\nselect "x;y" from t /* ; */; `, 'postgres');
     expect(s.map((x) => x.sql)).toEqual([`select ';' as a`, `-- c;\nselect "x;y" from t /* ; */`]);

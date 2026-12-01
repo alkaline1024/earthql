@@ -1,4 +1,4 @@
-import type { ExportResult, TableImportResult } from '../../shared/api';
+import type { ExportProgress, ExportResult, TableImportResult } from '../../shared/api';
 import { api, errorInfo } from './api';
 import { useApp, type AppNotification } from './store';
 
@@ -21,10 +21,16 @@ export async function trackTransfer(
   running: Promise<ExportResult | TableImportResult>,
   cancel: () => Promise<void>,
   completed?: (result: ExportResult | TableImportResult) => void,
+  initialProgress?: ExportProgress,
 ): Promise<void> {
   const update = (changes: Partial<AppNotification>) => useApp.getState().updateNotification(id, changes);
+  const progressText = (progress: ExportProgress) => {
+    const count = progress.statements ?? progress.rows;
+    const total = progress.totalStatements ?? progress.total;
+    return `${label} · ${count.toLocaleString()}${total === undefined ? '' : `/${total.toLocaleString()}`} ${progress.statements === undefined ? 'rows' : 'statements'}`;
+  };
   const entry: AppNotification = {
-    id, category, text: `${label} · Starting…`, timestamp: Date.now(), read: false, status: 'running',
+    id, category, text: initialProgress ? progressText(initialProgress) : `${label} · Starting…`, timestamp: Date.now(), read: false, status: 'running',
     stop: async () => {
       update({ status: 'stopping', text: `${label} · Stopping…` });
       try { await cancel(); }
@@ -33,11 +39,12 @@ export async function trackTransfer(
   };
   useApp.setState((state) => ({ notifications: [entry, ...state.notifications] }));
   const off = api.exports.onProgress((progress) => {
-    if (progress.exportId === id) update({ text: `${label} · ${progress.rows.toLocaleString()} rows` });
+    if (progress.exportId === id) update({ text: progressText(progress) });
   });
   try {
     const result = await running;
-    const message = result.status === 'ok' ? `Completed · ${result.rows?.toLocaleString() ?? 0} rows`
+    const statements = 'statements' in result && result.statements !== undefined ? ` · ${result.statements.toLocaleString()} statements` : '';
+    const message = result.status === 'ok' ? `Completed · ${result.rows?.toLocaleString() ?? 0} rows${statements}`
       : result.status === 'dialog-cancelled' ? 'Cancelled'
       : result.status === 'cancelled' || result.status === 'cancelled-by-user' ? `Stopped · ${result.rows?.toLocaleString() ?? 0} rows processed`
       : result.status === 'outcome_unknown' ? 'Outcome unknown. Check the database before trying again.'

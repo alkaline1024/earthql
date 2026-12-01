@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGzip, gunzipSync, gzipSync } from 'node:zlib';
 import ExcelJS from 'exceljs';
 import { mysqlDialect } from '@earthql/driver-mysql';
 import { postgresDialect } from '@earthql/driver-postgres';
@@ -20,15 +23,18 @@ const item = { object, data: true, structure: false, drop: false };
 const structure = { object, kind: 'table', columnsStatus: { state: 'ok' }, columns: [{ name: 'id', type: 'BIGINT', kind: 'number', nullable: false, isPrimaryKey: true, defaultValue: null }, { name: 'name', type: 'text', kind: 'text', nullable: true, defaultValue: null }], indexes: [], constraints: [], constraintsStatus: { state: 'empty' }, indexesStatus: { state: 'empty' } };
 let folder: string;
 const insert = vi.fn();
-const runSql = vi.fn();
+const fetchSql = vi.fn();
 const closeCursor = vi.fn();
 let failFetch = false;
 let failCount = false;
 let cancelId: string | undefined;
 const sessions = {
-  get: () => ({ conn: { driver: 'mysql', dialect: mysqlDialect, capabilities: () => ({ insert: true }), openCursor: (statement: {sql: string}) => ({
+  get: () => ({ conn: { driver: 'mysql', dialect: mysqlDialect, capabilities: () => ({ insert: true }),
+    classifyError: (error: Error) => ({ category: 'permission', message: error.message }),
+    openCursor: (statement: {sql: string}, ctx: unknown) => ({
     fetch: async () => {
-      if (cancelId) cancelTableFileJob(cancelId, sessions as unknown as SessionManager);
+      if (cancelId) cancelTableFileJob(cancelId);
+      if (statement.sql.startsWith('INSERT INTO')) return fetchSql(statement.sql.length, ctx);
       if (statement.sql.startsWith('SELECT COUNT')) {
         if (failCount) throw Error('count failed');
         return { columns: [{ name: 'total_rows', type: 'BIGINT', kind: 'number' }], rows: [['2']], done: true };
@@ -36,20 +42,18 @@ const sessions = {
       if (failFetch) throw Error('fetch failed');
       if (statement.sql.startsWith('SHOW CREATE')) return { rows: [['t', 'CREATE TABLE `demo`.`t` (`id` bigint, `name` text)']], done: true };
       return { columns: [{ name: 'id', type: 'BIGINT', kind: 'number' }, { name: 'name', type: 'text', kind: 'text' }], rows: [['9223372036854775807', 'ไทย'], ['2', '=SUM(A1:A2)']], done: true };
-    }, close: vi.fn(async () => undefined), cancel: vi.fn(async () => 'requested'),
+    }, close: closeCursor, cancel: vi.fn(async () => 'requested'),
   }) } }),
   structure: async () => structure,
   errorFor: (_: unknown, error: Error) => ({ category: 'unknown', message: error.message }),
   insert,
-  run: runSql,
-  closeCursor,
   cancel: vi.fn(),
 } as unknown as SessionManager;
 
 beforeEach(async () => {
   folder = await mkdtemp(path.join(os.tmpdir(), 'earthql-table-test-'));
   mocks.save.mockImplementation(async () => ({ canceled: false, filePath: path.join(folder, 'output') }));
-  insert.mockReset(); insert.mockResolvedValue({ status: 'ok' }); runSql.mockReset(); closeCursor.mockReset(); failFetch = false; failCount = false; cancelId = undefined; mocks.send.mockClear();
+  insert.mockReset(); insert.mockResolvedValue({ status: 'ok' }); fetchSql.mockReset(); closeCursor.mockReset(); closeCursor.mockResolvedValue(undefined); failFetch = false; failCount = false; cancelId = undefined; mocks.send.mockClear();
 });
 afterEach(async () => { await rm(folder, { recursive: true, force: true }); });
 
@@ -69,6 +73,23 @@ describe('table file exports', () => {
     expect(book.worksheets).toHaveLength(2);
     expect(book.worksheets[0].getCell('A2').value).toBe('9223372036854775807');
     expect(book.worksheets[0].getCell('B3').value).toBe('=SUM(A1:A2)');
+  });
+  it('exports MySQL children first for DROP and parents first for CREATE and INSERT', async () => {
+    const parent = { ...object, name: 'parent' };
+    const orderedSessions = {
+      ...sessions,
+      structure: async (_profile: string, target: typeof object) => ({ ...structure, object: target, constraints: target.name === 't' ? [
+        { name: 'fk', type: 'FOREIGN KEY', columns: ['id'], foreignTarget: { object: parent, columns: ['id'] } },
+      ] : [] }),
+    } as unknown as SessionManager;
+    const selected = [object, parent].map((target) => ({ ...item, object: target, structure: true, drop: true }));
+    expect((await exportTables(orderedSessions, 'ordered', 'p', selected, { ...options, format: 'sql' })).status).toBe('ok');
+    const sql = await readFile(path.join(folder, 'output'), 'utf8');
+    expect(sql.split('\n').filter((line) => /^(DROP|CREATE|INSERT)/.test(line)).map((line) => line.split(' (')[0])).toEqual([
+      'DROP TABLE IF EXISTS `t`;', 'DROP TABLE IF EXISTS `parent`;',
+      'CREATE TABLE `parent`', 'INSERT INTO `parent`', 'INSERT INTO `parent`',
+      'CREATE TABLE `t`', 'INSERT INTO `t`', 'INSERT INTO `t`',
+    ]);
   });
   it('bundles multiple CSV files into ZIP', async () => {
     const result = await exportTables(sessions, 'zip', 'p', [item, { ...item, object: { ...object, name: 'other' } }], options);
@@ -145,6 +166,7 @@ describe('table file imports', () => {
     expect(preview.rows).toBe(2); expect(preview.sample[1]).toEqual(['2', 'comma,quote']); expect(insert).not.toHaveBeenCalled();
     const result = await importTable(sessions, preview.token, { id: 'id', name: 'name' }, false);
     expect(result).toMatchObject({ status: 'ok', rows: 2 });
+    expect(mocks.send).toHaveBeenCalledWith('export:progress', { exportId: preview.token, rows: 2, total: 2, done: true });
     expect(insert.mock.calls[0][1].rows[0]).toEqual({ id: { kind: 'value', value: '1' }, name: { kind: 'value', value: 'ไทย' } });
     await expect(importTable(sessions, preview.token, { id: 'id' }, false)).rejects.toThrow();
   });
@@ -174,18 +196,115 @@ describe('table file imports', () => {
     await writeFile(file, 'INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);');
     mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
     const preview = (await readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true }))!;
-    expect(preview.statements).toBe(2); expect(runSql).not.toHaveBeenCalled();
-    runSql.mockResolvedValue({ results: [{ status: 'ok', rowsAffected: 1, cursorId: 'open' }, { status: 'error', error: { category: 'permission', message: 'Denied' } }] });
+    expect(preview.statements).toBe(2); expect(fetchSql).not.toHaveBeenCalled();
+    await writeFile(file, 'SELECT 999;');
+    fetchSql.mockResolvedValueOnce({ rowsAffected: 1 }).mockRejectedValueOnce(new Error('Denied'));
     expect(await importTable(sessions, preview.token, {}, false)).toMatchObject({ status: 'error', rows: 1, statements: 1 });
-    expect(runSql).toHaveBeenCalledWith('p', preview.token, expect.stringContaining('INSERT INTO'), { database: 'demo' }, 100);
-    expect(closeCursor).toHaveBeenCalledWith('open');
+    expect(fetchSql).toHaveBeenCalledWith('INSERT INTO t VALUES (1)'.length, { database: 'demo' });
+    expect(closeCursor).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ['multiple databases', 'DROP TABLE IF EXISTS `demand`.`t`; INSERT INTO other.t VALUES (1);', 'references multiple databases'],
+    ['a qualified name in an unsupported position', 'INSERT INTO demand.t SELECT * FROM other.t;', 'outside a supported table reference'],
+    ['database switch', 'USE demand; INSERT INTO t VALUES (1);', 'database switches'],
+    ['executable comment', '/*!50000 USE demand */ INSERT INTO t VALUES (1);', 'executable comments'],
+  ])('blocks a MySQL dump with %s before running any statements', async (_name, sql, reason) => {
+    const file = path.join(folder, 'scope.sql.gz');
+    await writeFile(file, gzipSync(`-- EarthQL export: demand.t\n${sql}`));
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    await expect(readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true })).rejects.toThrow(reason);
+    expect(closeCursor).not.toHaveBeenCalled();
+    expect(fetchSql).not.toHaveBeenCalled();
+  });
+  it('uses the selected database for old MySQL dumps and keeps the table names from the file', async () => {
+    const file = path.join(folder, 'legacy.sql.gz');
+    await writeFile(file, gzipSync("DROP TABLE IF EXISTS `demand`.`t`; CREATE TABLE `t` (id INT REFERENCES demand /* source */ . parent (id)); INSERT INTO `demand`.`t` VALUES (1, 'demand.t');"));
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    const conn = sessions.get('p').conn;
+    const openCursor = vi.fn(conn.openCursor);
+    const recording = { ...sessions, get: () => ({ conn: { ...conn, openCursor } }) } as unknown as SessionManager;
+    const preview = (await readTableImport(recording, 'p', { ...object, name: 'unrelated' }, 'sql', { delimiter: ',', headers: true }))!;
+    expect(preview).toMatchObject({ mysqlSource: 'demand', statements: 3 });
+    expect(preview.sqlPreview).toContain('DROP TABLE IF EXISTS `demo`.`t`');
+    expect(openCursor).not.toHaveBeenCalled();
+    fetchSql.mockResolvedValue({ rowsAffected: 1 });
+    expect(await importTable(recording, preview.token, {}, false)).toMatchObject({ status: 'ok', statements: 3 });
+    expect(openCursor.mock.calls).toEqual([
+      [{ sql: 'DROP TABLE IF EXISTS `demo`.`t`' }, { database: 'demo' }],
+      [{ sql: 'CREATE TABLE `t` (id INT REFERENCES `demo` /* source */ . parent (id))' }, { database: 'demo' }],
+      [{ sql: "INSERT INTO `demo`.`t` VALUES (1, 'demand.t')" }, { database: 'demo' }],
+    ]);
+  });
+  it('accepts local qualified identifiers, decimal values, and database names inside strings', async () => {
+    const file = path.join(folder, 'local.sql');
+    await writeFile(file, "DROP TABLE IF EXISTS `demo`.`t`; CREATE TABLE `t` (`id` DECIMAL(3,2) REFERENCES `demo`.`parent` (id)); INSERT INTO `demo`.`t` VALUES (1.25, 'demand.t; USE demand');");
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    const preview = await readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true });
+    expect(preview?.statements).toBe(3);
+    await releaseTableImport(preview!.token);
+  });
+  it('blocks a legacy dump ordered child first before executing its initial DROP', async () => {
+    const file = path.join(folder, 'legacy-order.sql.gz');
+    await writeFile(file, gzipSync([
+      '-- EarthQL export: demand.t',
+      'DROP TABLE IF EXISTS `demand`.`t`;',
+      'CREATE TABLE `t` (id INT, FOREIGN KEY (id) REFERENCES `demand`.`parent` (id));',
+      'INSERT INTO `demand`.`t` VALUES (1);',
+      'DROP TABLE IF EXISTS `demand`.`parent`;',
+      'CREATE TABLE `parent` (id INT PRIMARY KEY);',
+      'INSERT INTO `demand`.`parent` VALUES (1);',
+    ].join('\n')));
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    await expect(readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true })).rejects.toThrow('its foreign key parent “parent” in the wrong order');
+    expect(closeCursor).not.toHaveBeenCalled();
+  });
+  it('previews and streams SQL + GZIP that expands beyond 256 MiB', async () => {
+    const file = path.join(folder, 'large.sql.gz');
+    const line = `INSERT INTO t VALUES ('${'a'.repeat(1024 * 1024)}');\n`;
+    const count = 257;
+    function* rows() { for (let i = 0; i < count; i++) yield line; }
+    await pipeline(Readable.from(rows()), createGzip(), createWriteStream(file));
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+
+    const preview = (await readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true }))!;
+    expect(preview.statements).toBe(count);
+    expect(preview.sqlPreview).toBe(line.slice(0, 20000));
+    expect(fetchSql).not.toHaveBeenCalled();
+    fetchSql.mockResolvedValue({ rowsAffected: 1 });
+    expect(await importTable(sessions, preview.token, {}, false)).toMatchObject({ status: 'ok', rows: count, statements: count });
+    expect(mocks.send).toHaveBeenCalledWith('export:progress', { exportId: preview.token, rows: 0, statements: 0, totalStatements: count, done: false });
+    expect(mocks.send).toHaveBeenCalledWith('export:progress', { exportId: preview.token, rows: count, statements: count, totalStatements: count, done: true });
+    expect(fetchSql).toHaveBeenCalledTimes(count);
+    expect(fetchSql).toHaveBeenLastCalledWith(line.length - 2, { database: 'demo' });
+  }, 30_000);
+
+  it('reports a corrupt GZIP file with a readable error before running SQL', async () => {
+    const file = path.join(folder, 'broken.sql.gz');
+    await writeFile(file, gzipSync('SELECT 1;').subarray(0, 10));
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    await expect(readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true })).rejects.toThrow('The GZIP file is invalid or incomplete.');
+    expect(fetchSql).not.toHaveBeenCalled();
+  });
+  it('stops a streaming import between statements and keeps the confirmed counts', async () => {
+    const file = path.join(folder, 'stop.sql');
+    await writeFile(file, 'INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);');
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    const preview = (await readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true }))!;
+    fetchSql.mockImplementationOnce(async () => {
+      cancelTableFileJob(preview.token);
+      return { rowsAffected: 1 };
+    });
+    expect(await importTable(sessions, preview.token, {}, false)).toMatchObject({ status: 'cancelled', rows: 1, statements: 1 });
+    expect(fetchSql).toHaveBeenCalledTimes(1);
+    expect(closeCursor).toHaveBeenCalledTimes(1);
+    await expect(importTable(sessions, preview.token, {}, false)).rejects.toThrow('expired');
   });
   it('rejects native client dump commands before running anything', async () => {
     const file = path.join(folder, 'native.sql');
     await writeFile(file, 'COPY t FROM stdin;\n1\n\\.');
     mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
     await expect(readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true })).rejects.toThrow();
-    expect(runSql).not.toHaveBeenCalled();
+    expect(fetchSql).not.toHaveBeenCalled();
   });
 
 });

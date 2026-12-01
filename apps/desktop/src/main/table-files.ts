@@ -1,27 +1,33 @@
 import { BrowserWindow, dialog } from 'electron';
 import fs from 'node:fs';
-import { mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { finished, pipeline } from 'node:stream/promises';
-import { createGzip, gunzipSync } from 'node:zlib';
+import { createGzip } from 'node:zlib';
 import archiver from 'archiver';
 import ExcelJS from 'exceljs';
-import { cellToText, ctxForObject, describePath, makeError, splitStatements, isBinaryCell, type Cell, type DriverConnection, type InsertSpec, type ObjectPath, type QueryCursor, type ResultColumn } from '@earthql/core';
+import { cellToText, ctxForObject, describePath, makeError, writeOutcome, isBinaryCell, type Cell, type DriverConnection, type DriverId, type InsertSpec, type ObjectPath, type QueryCursor, type ResultColumn, type TableStructure } from '@earthql/core';
 import type { ExportResult, TableExportItem, TableExportOptions, TableImportFormat, TableImportPreview, TableImportResult } from '../shared/api';
+import { TABLE_IMPORT_LIMIT_MIB } from '../shared/api';
 import type { SessionManager } from './sessions';
 import { csvRecord, insertStatementLine, jsonRecord, parseImport, safeFileName, structureSql } from './table-file-formats';
+import { readSqlDump } from './sql-dump-stream';
+import { scopeMysqlDumpStatement, type MysqlDumpScope } from './mysql-dump-scope';
+import { orderMysqlRows } from './mysql-export-order';
+import { recordMysqlDumpOrder, validateMysqlDumpOrder, type MysqlDumpOrder } from './mysql-dump-order';
 
-const MAX_IMPORT = 64 * 1024 * 1024;
-const jobs = new Map<string, { cancelled: boolean; cursor?: QueryCursor; runId?: string }>();
+const MIB = 1024 * 1024;
+const jobs = new Map<string, { cancelled: boolean; cursor?: QueryCursor }>();
 interface ImportPlan {
   profileId: string;
   object: ObjectPath;
   format: TableImportFormat;
   columns: string[];
   rows: (string | null)[][];
-  sql?: string;
+  sql?: { file: string; directory: string; gzip: boolean; driver: DriverId; statements: number; mysqlSource?: string; atomicTables?: string[] };
+  cleanup?: ReturnType<typeof setTimeout>;
   expires: number;
   cancelled?: boolean;
 }
@@ -60,17 +66,48 @@ async function countExportRows(conn: DriverConnection, items: TableExportItem[],
   return total;
 }
 
-export function cancelTableFileJob(id: string, sessions: SessionManager): void {
+export function cancelTableFileJob(id: string): void {
   const plan = plans.get(id);
   if (plan) plan.cancelled = true;
   const job = jobs.get(id);
-  if (job) { job.cancelled = true; void job.cursor?.cancel(); if (job.runId) void sessions.cancel(job.runId); }
+  if (job) { job.cancelled = true; void job.cursor?.cancel().catch(() => undefined); }
 }
-export function releaseTableImport(token: string): void { if (!jobs.has(token)) plans.delete(token); }
+export async function releaseTableImport(token: string): Promise<void> {
+  const plan = plans.get(token);
+  if (!plan || jobs.has(token)) return;
+  plans.delete(token);
+  clearTimeout(plan.cleanup);
+  if (plan.sql) await rm(plan.sql.directory, { recursive: true, force: true }).catch(() => undefined);
+}
 export function tableImportTarget(token: string): { profileId: string; object: ObjectPath } {
   const plan = plans.get(token);
   if (!plan || plan.expires < Date.now()) throw makeError('config', 'This import preview expired. Choose the file again.');
   return { profileId: plan.profileId, object: plan.object };
+}
+
+function orderMysqlTables(items: TableExportItem[], structures: Map<TableExportItem, TableStructure>): TableExportItem[] {
+  const key = (object: ObjectPath) => JSON.stringify([object.database, object.name]);
+  const selected = new Map(items.map((item) => [key(item.object), item]));
+  const pending = new Set<TableExportItem>();
+  const ordered = new Set<TableExportItem>();
+  function visit(item: TableExportItem): void {
+    if (ordered.has(item)) return;
+    if (pending.has(item)) throw makeError('unsupported', 'The selected tables have a circular foreign key dependency. Export them using a native database backup tool.');
+    pending.add(item);
+    const structure = structures.get(item)!;
+    if (structure.constraintsStatus.state === 'denied' || structure.constraintsStatus.state === 'unsupported') {
+      throw makeError('unsupported', `Cannot check foreign keys for ${describePath(item.object)}.`);
+    }
+    for (const constraint of structure.constraints) {
+      if (!constraint.foreignTarget) continue;
+      const parent = selected.get(key(constraint.foreignTarget.object));
+      if (parent && parent !== item) visit(parent);
+    }
+    pending.delete(item);
+    ordered.add(item);
+  }
+  items.forEach(visit);
+  return [...ordered];
 }
 
 export async function exportTables(sessions: SessionManager, exportId: string, profileId: string, items: TableExportItem[], options: TableExportOptions): Promise<ExportResult> {
@@ -94,6 +131,17 @@ export async function exportTables(sessions: SessionManager, exportId: string, p
     const chosen = await dialog.showSaveDialog(windowForDialog(), { title: 'Export tables', defaultPath: path.join(os.homedir(), 'Downloads', `${base}.${ext}`), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
     if (chosen.canceled || !chosen.filePath) return { status: 'dialog-cancelled' };
     if (job.cancelled) return { status: 'cancelled-by-user', rows };
+    const mysqlDump = conn.driver === 'mysql' && options.format === 'sql';
+    const portableMysql = mysqlDump && items.every((item) => item.object.database === items[0].object.database);
+    const dumpObject = (object: ObjectPath) => portableMysql ? { name: object.name } : object;
+    const structures = new Map<TableExportItem, TableStructure>();
+    if (mysqlDump && items.length > 1) {
+      for (const item of items) {
+        if (job.cancelled) return { status: 'cancelled-by-user', rows };
+        structures.set(item, await sessions.structure(profileId, item.object));
+      }
+      items = orderMysqlTables(items, structures);
+    }
     total = await countExportRows(conn, items, job);
     progress();
     folder = await mkdtemp(path.join(path.dirname(chosen.filePath), '.earthql-export-'));
@@ -112,9 +160,15 @@ export async function exportTables(sessions: SessionManager, exportId: string, p
       while (usedNames.has(candidate.toLowerCase())) { const suffix = `-${++n}`; candidate = cleaned.slice(0, max - suffix.length) + suffix; }
       usedNames.add(candidate.toLowerCase()); return candidate;
     };
+    // Remove children before parents, then restore parents before children.
+    if (mysqlDump && !job.cancelled) {
+      for (const item of [...items].reverse()) {
+        if (item.drop) await write(out, `DROP TABLE IF EXISTS ${conn.dialect.qualify(dumpObject(item.object))};\n`);
+      }
+    }
     for (const item of items) {
       if (job.cancelled) break;
-      const structure = await sessions.structure(profileId, item.object);
+      const structure = structures.get(item) ?? await sessions.structure(profileId, item.object);
       if (structure.kind === 'view' && options.format === 'sql' && (item.structure || item.drop)) throw makeError('unsupported', 'View structure exports are unavailable here. Export Data only.');
       let targetOut = out;
       let targetFile: string | undefined;
@@ -126,10 +180,16 @@ export async function exportTables(sessions: SessionManager, exportId: string, p
           let ddl: string;
           if (conn.driver === 'mysql') {
             const cursor = conn.openCursor({ sql: `SHOW CREATE TABLE ${conn.dialect.qualify(item.object)}` }, ctxForObject(item.object)); job.cursor = cursor;
-            try { const chunk = await cursor.fetch(1); ddl = `${cellToText(chunk.rows[0]?.[1] ?? '')};\n`; if (!chunk.rows[0]?.[1]) throw makeError('unsupported', 'The database did not return a table definition.'); }
+            try {
+              const chunk = await cursor.fetch(1);
+              const definition = cellToText(chunk.rows[0]?.[1] ?? '');
+              const header = /^CREATE TABLE (?:`(?:``|[^`])+`\.)?`(?:``|[^`])+`(?=\s*\()/i;
+              if (!header.test(definition)) throw makeError('unsupported', 'The database did not return a recognized table definition.');
+              ddl = `${definition.replace(header, () => `CREATE TABLE ${conn.dialect.qualify(dumpObject(item.object))}`)};\n`;
+            }
             finally { await cursor.close(); job.cursor = undefined; }
           } else ddl = structureSql(structure, conn.dialect);
-          if (item.drop) await write(targetOut, `DROP TABLE IF EXISTS ${conn.dialect.qualify(item.object)};\n`);
+          if (item.drop && !mysqlDump) await write(targetOut, `DROP TABLE IF EXISTS ${conn.dialect.qualify(item.object)};\n`);
           await write(targetOut, ddl);
         }
       }
@@ -138,6 +198,13 @@ export async function exportTables(sessions: SessionManager, exportId: string, p
       let columns: ResultColumn[] | null = null;
       let tableRows = 0;
       if (item.data) {
+        const selfReferences = mysqlDump ? structure.constraints.filter(({ foreignTarget }) =>
+          foreignTarget?.object.database === item.object.database && foreignTarget?.object.name === item.object.name,
+        ) : [];
+        if (mysqlDump && structure.kind === 'table' && ['denied', 'unsupported'].includes(structure.constraintsStatus.state)) {
+          throw makeError('unsupported', `Cannot check foreign keys for ${describePath(item.object)}.`);
+        }
+        const pendingRows: Cell[][] | undefined = selfReferences.length ? [] : undefined;
         const query = conn.dialect.buildBrowseAll({ object: item.object, filters: [] }, structure.columnsStatus.state === 'ok' ? structure.columns : undefined);
         if (query.errors.length) throw makeError('config', query.errors.join('\n'));
         const cursor = conn.openCursor({ sql: query.sql, params: query.params }, ctxForObject(item.object)); job.cursor = cursor;
@@ -163,7 +230,8 @@ export async function exportTables(sessions: SessionManager, exportId: string, p
               if (options.format === 'csv') await write(targetOut, csvRecord(row, options, numeric));
               if (options.format === 'json') { await write(targetOut, `${firstRow ? '' : ',\n'}  ${jsonRecord(columns, row)}`); firstRow = false; }
               if (options.format === 'sql') {
-                await write(targetOut, `${insertStatementLine(item.object, columns, row, metadata, conn.dialect)}\n`);
+                if (pendingRows) pendingRows.push(row);
+                else await write(targetOut, `${insertStatementLine(dumpObject(item.object), columns, row, metadata, conn.dialect)}\n`);
               }
               if (worksheet) {
                 if (tableRows + (options.headers ? 1 : 0) >= 1048576) throw makeError('unsupported', 'Excel supports at most 1,048,576 rows per sheet. Export CSV or JSON instead.');
@@ -175,6 +243,13 @@ export async function exportTables(sessions: SessionManager, exportId: string, p
             if (chunk.done) break;
           }
         } finally { await cursor.close().catch(() => undefined); job.cursor = undefined; }
+        if (pendingRows && columns && !job.cancelled) {
+          const metadata = columns.map((column) => structure.columns.find((info) => info.name === column.name));
+          for (const row of orderMysqlRows(pendingRows, columns, selfReferences)) {
+            if (job.cancelled) break;
+            await write(targetOut, `${insertStatementLine(dumpObject(item.object), columns, row, metadata, conn.dialect)}\n`);
+          }
+        }
       }
       if (options.format === 'sql' && item.data && conn.driver === 'mssql' && structure.columns.some((column) => column.isIdentity)) await write(targetOut, `SET IDENTITY_INSERT ${conn.dialect.qualify(item.object)} OFF;\n`);
       if (options.format === 'json') await write(targetOut, '\n]\n');
@@ -205,7 +280,7 @@ export async function exportTables(sessions: SessionManager, exportId: string, p
 }
 
 export async function readTableImport(sessions: SessionManager, profileId: string, object: ObjectPath, format: TableImportFormat, options: { delimiter: string; headers: boolean }): Promise<TableImportPreview | null> {
-  for (const [token, plan] of plans) if (plan.expires < Date.now()) plans.delete(token);
+  for (const [token, plan] of plans) if (plan.expires < Date.now()) await releaseTableImport(token);
   if (plans.size >= 12) throw makeError('config', 'Close another import window before opening a new file.');
   if (!['csv', 'json', 'sql'].includes(format)) throw makeError('config', 'Unsupported import format.');
   const { conn } = sessions.get(profileId);
@@ -213,44 +288,136 @@ export async function readTableImport(sessions: SessionManager, profileId: strin
   if (structure.kind !== 'table') throw makeError('unsupported', 'Import into a base table instead of a view.');
   const chosen = await dialog.showOpenDialog(windowForDialog(), { title: `Import ${format.toUpperCase()}`, properties: ['openFile'], filters: [{ name: format.toUpperCase(), extensions: format === 'sql' ? ['sql', 'gz'] : [format] }] });
   if (chosen.canceled || !chosen.filePaths[0]) return null;
-  const info = await stat(chosen.filePaths[0]);
-  if (!info.isFile() || info.size > MAX_IMPORT) throw makeError('config', 'Choose a file up to 64 MB.');
-  const bytes = await readFile(chosen.filePaths[0]);
-  const text = (format === 'sql' && bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes, { maxOutputLength: MAX_IMPORT }) : bytes).toString('utf8').replace(/^\uFEFF/, '');
-  if (text.includes('\uFFFD')) throw makeError('config', 'The file is not valid UTF-8. Save it as UTF-8 before importing.');
-  const parsed = format === 'sql' ? { columns: [], rows: [] } : parseImport(text, format, options);
-  if (parsed.rows.length > 200000) throw makeError('config', 'Import at most 200,000 rows per file. Split this file into smaller parts.');
-  let statements: number | undefined;
-  if (format === 'sql') {
-    if (/^\s*(DELIMITER\b|COPY\b[\s\S]*?FROM\s+stdin\s*;|\\(?:connect|copy|\.))/im.test(text)) throw makeError('unsupported', 'This dump contains native client commands (DELIMITER, COPY FROM stdin, or backslash commands). Use a plain SQL dump with INSERT statements.');
-    statements = splitStatements(text, conn.driver).length;
-    if (!statements) throw makeError('config', 'The file contains no SQL statements.');
-  } else if (!parsed.rows.length) throw makeError('config', 'The file contains no data rows.');
+  const source = chosen.filePaths[0];
+  const info = await stat(source);
+  if (!info.isFile()) throw makeError('config', 'Choose a regular file to import.');
   const token = randomUUID();
-  plans.set(token, { profileId, object, format, ...parsed, sql: format === 'sql' ? text : undefined, expires: Date.now() + 30 * 60 * 1000 });
-  return { token, fileName: path.basename(chosen.filePaths[0]), columns: parsed.columns, sample: parsed.rows.slice(0, 8), rows: parsed.rows.length, statements, sqlPreview: format === 'sql' ? text.slice(0, 20000) : undefined, targetColumns: structure.columns.map((column) => ({ name: column.name, type: column.type, nullable: column.nullable, generated: !!column.isGenerated || !!column.isIdentity })) };
+  const fileName = path.basename(source);
+  const targetColumns = structure.columns.map((column) => ({ name: column.name, type: column.type, nullable: column.nullable, generated: !!column.isGenerated || !!column.isIdentity }));
+  if (format === 'sql') {
+    if (conn.driver === 'mysql' && !object.database) throw makeError('config', 'Select a MySQL database before importing a SQL dump.');
+    // Keep a private snapshot so Import executes exactly what Preview validated.
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'earthql-sql-import-'));
+    const file = path.join(directory, 'dump');
+    const gzip = /\.gz$/i.test(fileName);
+    let sqlPreview = '';
+    let statements = 0;
+    const mysqlScope: MysqlDumpScope = {};
+    const mysqlTables = new Map<string, MysqlDumpOrder>();
+    let unknownTable = false;
+    const mysqlDatabase = conn.driver === 'mysql' ? object.database : undefined;
+    const appendPreview = (text: string) => { sqlPreview += text.slice(0, 20000 - sqlPreview.length); };
+    try {
+      await copyFile(source, file, fs.constants.COPYFILE_FICLONE);
+      for await (const sql of readSqlDump(file, gzip, conn.driver, mysqlDatabase ? undefined : appendPreview)) {
+        statements++;
+        if (mysqlDatabase) {
+          const parents = new Set<string>();
+          const scoped = scopeMysqlDumpStatement(sql, mysqlDatabase, mysqlScope, statements, parents);
+          if (!recordMysqlDumpOrder(mysqlTables, scoped, statements, parents)) unknownTable = true;
+          if (sqlPreview.length < 20000) { appendPreview(scoped); appendPreview(';\n'); }
+        }
+      }
+      if (!statements) throw makeError('config', 'The file contains no SQL statements.');
+      validateMysqlDumpOrder(mysqlTables);
+      const atomic = !!(mysqlDatabase && conn.withInnoDbTransaction && !mysqlScope.hasDdl);
+      if (atomic && unknownTable) throw makeError('unsupported', 'The target table of an INSERT could not be verified for a transactional import.');
+      const atomicTables = atomic ? [...mysqlTables.keys()] : undefined;
+      const ttl = 30 * 60 * 1000;
+      const cleanup = setTimeout(() => { void releaseTableImport(token); }, ttl).unref();
+      plans.set(token, { profileId, object, format, columns: [], rows: [], sql: { file, directory, gzip, driver: conn.driver, statements, mysqlSource: mysqlScope.source, atomicTables }, expires: Date.now() + ttl, cleanup });
+      return { token, fileName, columns: [], sample: [], rows: 0, statements, sqlPreview, targetColumns, atomic, mysqlSource: mysqlScope.source, sqlDestination: { profileId, ...ctxForObject(object) } };
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+  const limit = TABLE_IMPORT_LIMIT_MIB[format];
+  const maxBytes = limit * MIB;
+  if (info.size > maxBytes) throw makeError('config', `Choose a file up to ${limit} MiB.`);
+  const bytes = await readFile(source);
+  if (bytes.length > maxBytes) throw makeError('config', `Choose a file up to ${limit} MiB.`);
+  let text: string;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { throw makeError('config', 'The file is not valid UTF-8. Save it as UTF-8 before importing.'); }
+  const parsed = parseImport(text, format, options);
+  if (parsed.rows.length > 200000) throw makeError('config', 'Import at most 200,000 rows per file. Split this file into smaller parts.');
+  if (!parsed.rows.length) throw makeError('config', 'The file contains no data rows.');
+  plans.set(token, { profileId, object, format, ...parsed, expires: Date.now() + 30 * 60 * 1000 });
+  return { token, fileName, atomic: !!conn.withInnoDbTransaction, columns: parsed.columns, sample: parsed.rows.slice(0, 8), rows: parsed.rows.length, targetColumns };
 }
 
 export async function importTable(sessions: SessionManager, token: string, mapping: Record<string, string>, emptyAsNull: boolean): Promise<TableImportResult> {
   const plan = plans.get(token);
   if (!plan || plan.expires < Date.now()) throw makeError('config', 'This import preview expired. Choose the file again.');
   if (jobs.has(token)) throw makeError('config', 'This import is already running.');
-  if (plan.cancelled) { plans.delete(token); return { status: 'cancelled', rows: 0 }; }
-  const job: { cancelled: boolean; runId?: string } = { cancelled: false };
+  if (plan.cancelled) { await releaseTableImport(token); return { status: 'cancelled', rows: 0 }; }
+  const job: { cancelled: boolean; cursor?: QueryCursor } = { cancelled: false };
   jobs.set(token, job);
   let rows = 0;
+  let statements = 0;
   let started = false;
+  let atomic = false;
+  function checkCancelled() {
+    if (job.cancelled) throw makeError('cancelled', 'Import cancelled.');
+  }
   try {
-    if (plan.sql !== undefined) {
-      job.runId = token; started = true;
-      const result = await sessions.run(plan.profileId, token, plan.sql, ctxForObject(plan.object), 100);
-      for (const statement of result.results) if (statement.cursorId) await sessions.closeCursor(statement.cursorId);
-      rows = result.results.filter((statement) => statement.status === 'ok').reduce((sum, statement) => sum + (statement.rowsAffected ?? 0), 0);
-      const failed = result.results.find((statement) => !['ok', 'skipped'].includes(statement.status));
-      if (!failed && job.cancelled && result.results.some((statement) => statement.status === 'skipped')) return { status: 'cancelled', rows, statements: result.results.filter((statement) => statement.status === 'ok').length };
-      return { status: failed?.status === 'outcome_unknown' ? 'outcome_unknown' : failed ? failed.status === 'cancelled' ? 'cancelled' : 'error' : 'ok', rows, statements: result.results.filter((statement) => statement.status === 'ok').length, error: failed?.error };
-    }
     const { conn } = sessions.get(plan.profileId);
+    if (plan.sql !== undefined) {
+      if (conn.driver !== plan.sql.driver) throw makeError('config', 'The target driver changed. Choose the SQL file again.');
+      started = true;
+      const context = ctxForObject(plan.object);
+      const mysqlScope: MysqlDumpScope = { source: plan.sql.mysqlSource };
+      const totalStatements = plan.sql.statements;
+      const progress = (done = false) => windowForDialog()?.webContents.send('export:progress', {
+        exportId: token, rows, statements, totalStatements, done,
+      });
+      progress();
+      let lastProgress = Date.now();
+      if (plan.sql.atomicTables) {
+        atomic = true;
+        if (!conn.withInnoDbTransaction) throw makeError('unsupported', 'Transactional imports are unavailable on this connection.');
+        const { file, gzip, atomicTables } = plan.sql;
+        await conn.withInnoDbTransaction(context.database!, atomicTables, async (execute) => {
+          for await (const statement of readSqlDump(file, gzip, conn.driver)) {
+            checkCancelled();
+            const sql = scopeMysqlDumpStatement(statement, context.database!, mysqlScope, statements + 1);
+            rows += await execute({ sql });
+            statements++;
+            if (Date.now() - lastProgress >= 150) {
+              lastProgress = Date.now();
+              progress();
+            }
+          }
+          checkCancelled();
+        });
+        progress(true);
+        return { status: 'ok', rows, statements };
+      }
+      for await (const statement of readSqlDump(plan.sql.file, plan.sql.gzip, conn.driver)) {
+        if (job.cancelled) return { status: 'cancelled', rows, statements };
+        const sql = conn.driver === 'mysql' ? scopeMysqlDumpStatement(statement, context.database!, mysqlScope, statements + 1) : statement;
+        try {
+          job.cursor = conn.openCursor({ sql }, context);
+          const chunk = await job.cursor.fetch(100);
+          rows += chunk.rowsAffected ?? 0;
+          statements++;
+        } catch (cause) {
+          const error = writeOutcome(conn.classifyError(cause), sql, conn);
+          const status = error.category === 'cancelled' || error.category === 'outcome_unknown' ? error.category : 'error';
+          return { status, error, rows, statements };
+        } finally {
+          await job.cursor?.close().catch(() => undefined);
+          job.cursor = undefined;
+        }
+        if (Date.now() - lastProgress >= 150) {
+          lastProgress = Date.now();
+          progress();
+        }
+      }
+      progress(true);
+      return { status: 'ok', rows, statements };
+    }
     if (!conn.capabilities().insert) throw makeError('unsupported', 'This connection does not support importing rows.');
     const structure = await sessions.structure(plan.profileId, plan.object, true);
     const chosen = plan.columns.map((source, index) => ({ index, name: mapping[source], info: structure.columns.find((column) => column.name === mapping[source]) })).filter((column) => column.name);
@@ -271,6 +438,19 @@ export async function importTable(sessions: SessionManager, token: string, mappi
       const statement = conn.dialect.buildInsert(specFor(offset));
       if (statement.errors.length) throw makeError('config', statement.errors.join('\n'));
     }
+    if (conn.withInnoDbTransaction) {
+      atomic = started = true;
+      await conn.withInnoDbTransaction(plan.object.database ?? conn.defaultContext().database ?? '', [plan.object.name], async (execute) => {
+        for (let offset = 0; offset < plan.rows.length; offset += batchSize) {
+          checkCancelled();
+          rows += await execute(conn.dialect.buildInsert(specFor(offset)));
+          windowForDialog()?.webContents.send('export:progress', { exportId: token, rows, total: plan.rows.length, done: false });
+        }
+        checkCancelled();
+      });
+      windowForDialog()?.webContents.send('export:progress', { exportId: token, rows, total: plan.rows.length, done: true });
+      return { status: 'ok', rows };
+    }
     for (let offset = 0; offset < plan.rows.length; offset += batchSize) {
       if (job.cancelled) return { status: 'cancelled', rows };
       started = true;
@@ -278,9 +458,16 @@ export async function importTable(sessions: SessionManager, token: string, mappi
       const result = await sessions.insert(plan.profileId, spec);
       if (result.status !== 'ok') return { status: result.status, rows, error: result.error };
       rows += spec.rows.length;
-      windowForDialog()?.webContents.send('export:progress', { exportId: token, rows, done: false });
+      windowForDialog()?.webContents.send('export:progress', { exportId: token, rows, total: plan.rows.length, done: rows === plan.rows.length });
     }
     return { status: 'ok', rows };
-  } catch (error) { return { status: 'error', rows, error: sessions.errorFor(plan.profileId, error) }; }
-  finally { jobs.delete(token); if (started) plans.delete(token); }
+  } catch (error) {
+    const info = sessions.errorFor(plan.profileId, error);
+    const status = info.category === 'cancelled' || info.category === 'outcome_unknown' ? info.category : 'error';
+    return { status, rows: atomic ? 0 : rows, statements: plan.sql ? (atomic ? 0 : statements) : undefined, error: info };
+
+  } finally {
+    jobs.delete(token);
+    if (started) await releaseTableImport(token);
+  }
 }

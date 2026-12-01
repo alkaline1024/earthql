@@ -6,7 +6,6 @@ import {
   PullBuffer,
   binaryCell,
   classifyNodeError,
-  executeAtomicGridUpdates,
   isGridText,
   makeError,
   isEarthQLError,
@@ -563,35 +562,61 @@ class MysqlConnection implements DriverConnection {
     }
   }
 
-  async applyGridUpdates(object: ObjectPath, statements: StatementInput[]): Promise<void> {
-    const db = this.db(object);
+  async withInnoDbTransaction<T>(database: string, tables: string[], run: (execute: (statement: StatementInput) => Promise<number>) => Promise<T>): Promise<T> {
+    if (!database || !tables.length) throw makeError('config', 'Select at least one target table.');
     const connection = await this.acquire();
     const client = connection.promise();
     let discarded = false;
-    const rollback = async () => {
-      try { await client.rollback(); }
-      catch { discarded = true; connection.destroy(); }
-    };
     try {
-      // Hold a metadata lock before rechecking that the table still supports rollback.
-      const table = this.dialect.qualify({ ...object, database: db });
-      await executeAtomicGridUpdates(statements, {
-        begin: async () => {
-          await client.beginTransaction();
-          try {
-            await client.query(`SELECT 1 FROM ${table} LIMIT 0`);
-            const [result] = await client.execute<mysql.RowDataPacket[]>('SELECT ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [db, object.name]);
-            if (String(result[0]?.engine).toUpperCase() !== 'INNODB') throw makeError('unsupported', 'Cell editing requires an InnoDB table.');
-          } catch (error) { await rollback(); throw error; }
-        },
-        update: async (statement) => (await client.execute<ResultSetHeader>(statement.sql, statement.params?.map(({ value }) => value)))[0].affectedRows,
-        commit: () => client.commit(),
-        rollback,
-        classifyError: (error) => this.classifyError(error),
-      });
+      await client.query(`USE ${this.dialect.quoteIdent(database)}`);
+      // Use explicit completion semantics even if completion_type is configured on the server.
+      await client.beginTransaction();
+      let committing = false;
+      try {
+        for (const name of [...new Set(tables)].sort()) {
+          // Acquire a metadata lock before checking the engine, so it cannot change mid-write.
+          await client.query(`SELECT 1 FROM ${this.dialect.qualify({ database, name })} LIMIT 0`);
+          const [rows] = await client.execute<mysql.RowDataPacket[]>(
+            'SELECT ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [database, name],
+          );
+          if (String(rows[0]?.engine).toUpperCase() !== 'INNODB') {
+            throw makeError('unsupported', `Transactional writes require an InnoDB table: ${database}.${name}.`);
+          }
+        }
+        const result = await run(async ({ sql, params }) => {
+          const [header] = params?.length
+            ? await client.execute<ResultSetHeader>(sql, params.map(({ value }) => value))
+            : await client.query<ResultSetHeader>(sql);
+          return header.affectedRows;
+        });
+        committing = true;
+        await client.query('COMMIT AND NO CHAIN NO RELEASE');
+        return result;
+      } catch (error) {
+        try { await client.query('ROLLBACK AND NO CHAIN NO RELEASE'); }
+        catch { discarded = true; connection.destroy(); }
+        const info = this.classifyError(error);
+        if (discarded || (committing && ['network', 'timeout', 'cancelled'].includes(info.category))) {
+          throw makeError('outcome_unknown', 'The database did not confirm the transaction outcome. Refresh to verify the stored values before retrying.');
+        }
+        throw error;
+      }
     } finally {
-      if (!discarded) connection.release();
+      if (!discarded) {
+        if (database === this.profile.database) connection.release();
+        else connection.destroy();
+      }
     }
+  }
+
+  async applyGridUpdates(object: ObjectPath, statements: StatementInput[]): Promise<void> {
+    await this.withInnoDbTransaction(this.db(object), [object.name], async (execute) => {
+      for (const statement of statements) {
+        if (await execute(statement) !== 1) {
+          throw makeError('constraint', 'A row changed or could not be uniquely matched. The batch was rolled back.', { code: 'GRID_CONFLICT' });
+        }
+      }
+    });
   }
 
   async killQuery(threadId: number): Promise<void> {

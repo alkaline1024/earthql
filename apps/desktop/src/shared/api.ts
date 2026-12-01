@@ -36,6 +36,8 @@ import type { FeedbackDraft, FeedbackSettings } from './feedback';
 
 export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: ErrorInfo };
 
+export const TABLE_IMPORT_LIMIT_MIB = { csv: 64, json: 64 } as const;
+
 export interface ProfileSummary {
   profile: ConnectionProfile;
   /** null means presence is unknown until the Keychain is accessed. */
@@ -115,6 +117,8 @@ export interface ExportProgress {
   rows: number;
   /** Total rows the export will write, when known (counted up front for table exports). */
   total?: number;
+  statements?: number;
+  totalStatements?: number;
   done: boolean;
 }
 
@@ -156,6 +160,9 @@ export interface TableImportPreview {
   rows: number;
   statements?: number;
   sqlPreview?: string;
+  mysqlSource?: string;
+  atomic?: boolean;
+  sqlDestination?: { profileId: string; database?: string; catalog?: string; schema?: string };
   targetColumns: { name: string; type: string; nullable: boolean | null; generated: boolean }[];
 }
 export interface TableImportResult {
