@@ -1,4 +1,12 @@
 {
+  "0.3.4": {
+    "th": [
+      "ลิงก์ดาวน์โหลดล่าสุดคงที่ที่ releases/latest/download/EarthQL.arm64-mac.dmg ใช้ติดตั้งเวอร์ชันล่าสุดได้เสมอ"
+    ],
+    "en": [
+      "A stable latest-download link, releases/latest/download/EarthQL.arm64-mac.dmg, now always installs the newest version."
+    ]
+  },
   "0.3.3": {
     "th": [
       "นำเข้าไฟล์ SQL ขนาดใหญ่แบบสตรีม รองรับไฟล์ .sql และ GZIP พร้อมแถบความคืบหน้า",
