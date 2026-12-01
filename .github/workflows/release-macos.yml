@@ -60,5 +60,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          # Version-less copy so /releases/latest/download/EarthQL.arm64-mac.dmg is a stable link.
+          cp "EarthQL-$version-arm64-mac.dmg" EarthQL.arm64-mac.dmg
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
-            --title "EarthQL $version" "EarthQL-$version-arm64-mac.dmg" "EarthQL-$version-arm64-mac.zip" earthql-update.json
+            --title "EarthQL $version" "EarthQL-$version-arm64-mac.dmg" EarthQL.arm64-mac.dmg "EarthQL-$version-arm64-mac.zip" earthql-update.json

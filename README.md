@@ -8,7 +8,7 @@ Electron + React + TypeScript. Version 0.1 (first release scope).</h3>
 </p>
 
 <p align="center">
-    <a href="https://github.com/alkaline1024/earthql/releases/download/v0.3.0/EarthQL-0.3.0-arm64-mac.dmg">
+    <a href="https://github.com/alkaline1024/earthql/releases/latest/download/EarthQL.arm64-mac.dmg">
         <img src="https://img.shields.io/badge/-Download-4EE9A3?style=for-the-badge" alt="Download">
     </a>
 </p>
