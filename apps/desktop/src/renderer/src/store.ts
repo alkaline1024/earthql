@@ -62,7 +62,7 @@ export interface Toast {
 
 export interface GridDraft {
   rows: Record<string, GridRowUpdate>;
-  inserts?: { id: string; values: Record<string, InsertCell> }[];
+  inserts?: { id: string; restoreIdentity?: boolean; values: Record<string, InsertCell> }[];
   /** Existing-row deletions awaiting Save; staging a deletion supersedes that row's edits. */
   deletes?: Record<string, GridRowDelete>;
   saving?: boolean;
@@ -151,11 +151,13 @@ interface AppState {
   setKeybindings(changes: KeybindingOverrides): void;
   resetKeybinding(id: string): void;
   resetAllKeybindings(): void;
+  saveKeybindings(overrides: KeybindingOverrides): boolean;
   discardPrompt: { resolve: (discard: boolean) => void } | null;
   confirmDiscard(): Promise<boolean>;
   resolveDiscard(discard: boolean): void;
 
   backupVersion: number;
+  gridHistoryVersion: number;
   loadProfiles(): Promise<void>;
   moveProfile(sourceId: string | string[], targetId: string, after: boolean): void;
   connect(profileId: string): Promise<boolean>;
@@ -297,16 +299,18 @@ export function orderedConnectionIds(connections: Record<string, LiveConnection>
   return [...new Set([...order, ...Object.keys(connections)])].filter((id) => Object.hasOwn(connections, id));
 }
 
-function commitKeybindings(next: KeybindingOverrides) {
+function commitKeybindings(next: KeybindingOverrides): boolean {
   const { toast } = useApp.getState();
   try {
     if (Object.keys(next).length) localStorage.setItem('earthql.keybindings', JSON.stringify(next));
     else localStorage.removeItem('earthql.keybindings');
   } catch {
     toast('error', 'Shortcuts could not be saved.');
+    return false;
   }
   useApp.setState({ keybindings: next });
   api.keybindings.apply(next).catch(() => toast('error', 'Shortcuts could not be applied to the menu.'));
+  return true;
 }
 
 const THEMES = THEME_OPTIONS.map(({ id }) => id);
@@ -685,6 +689,9 @@ export const useApp = create<AppState>((set, get) => ({
   resetAllKeybindings() {
     commitKeybindings({});
   },
+  saveKeybindings(overrides) {
+    return commitKeybindings(sanitizeOverrides(overrides));
+  },
   theme: initialTheme,
   autoThemes: initialAutoThemes,
   setAutoTheme(mode, theme) {
@@ -726,6 +733,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   backupVersion: 0,
+  gridHistoryVersion: 0,
   async loadProfiles() {
     const profiles = await api.profiles.list();
     let order: string[] = [];

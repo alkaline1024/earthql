@@ -11,12 +11,13 @@ import { deleteAllSecrets, deleteSecret, getSecrets, setSecret } from './keychai
 import { SessionManager } from './sessions';
 import { executeTableAction, saveStructure } from './table-actions';
 import { exportTables, readTableImport, importTable, releaseTableImport, cancelTableFileJob, tableImportTarget } from './table-files';
+import { isQueryAlertLevel } from '../shared/query-alerts';
 import { confirmProductionOperation } from './production-guard';
 import { exportConnections, importConnections } from './connection-transfer';
 import { readTableGroupFile, saveTableGroupFile } from './table-group-files';
 import { captureFeedbackScreenshot, feedbackSettings, saveFeedbackSettings, submitFeedback } from './feedback';
 import { isNewerVersion } from './update-release';
-import { readLaunchState, recordLaunchVersion, clearHistory, deleteProfileData, loadHistory, loadProfiles, loadSaved, saveProfiles, writeSaved } from './store';
+import { addGridHistory, loadGridHistory, readLaunchState, recordLaunchVersion, clearHistory, deleteProfileData, loadHistory, loadProfiles, loadSaved, saveProfiles, writeSaved } from './store';
 
 function isErrorInfo(e: any): e is ErrorInfo {
   return e && typeof e === 'object' && typeof e.category === 'string' && typeof e.message === 'string' && !(e instanceof Error);
@@ -116,6 +117,7 @@ export function registerIpc(sessions: SessionManager): void {
     const now = Date.now();
     const idx = list.findIndex((p) => p.id === profile.id);
     const previous = idx >= 0 ? secretFieldsFor(list[idx]) : [];
+    if (profile.queryAlertLevel !== undefined && !isQueryAlertLevel(profile.queryAlertLevel)) throw new Error('Invalid query alert level.');
     const saved: ConnectionProfile = { ...profile, createdAt: idx >= 0 ? list[idx].createdAt : now, updatedAt: now };
     if (idx >= 0) list[idx] = saved;
     else list.push(saved);
@@ -179,16 +181,24 @@ export function registerIpc(sessions: SessionManager): void {
   handle('data:previewBrowse', 0, (profileId: string, req: BrowseRequest) => sessions.previewBrowse(profileId, req));
   handle('write:saveGrid', 0, async (profileId: string, object: ObjectPath, changes: GridChanges) => {
     await confirmProductionOperation(sessions, profileId, 'Save table changes');
-    return sessions.saveGrid(profileId, object, changes);
+    const savedProfileId = sessions.savedProfileId(profileId);
+    const result = await sessions.saveGrid(profileId, object, changes);
+    if (result.status !== 'ok') return result;
+    try {
+      addGridHistory(savedProfileId, { id: randomUUID(), savedAt: Date.now(), object, changes });
+      return result;
+    } catch {
+      return { ...result, historyWarning: true };
+    }
   });
 
   // --- queries ----------------------------------------------------------------
   handle('query:run', 0, async (profileId: string, runId: string, sql: string, ctx, limit: number) => {
-    await confirmProductionOperation(sessions, profileId, 'Run SQL');
+    await confirmProductionOperation(sessions, profileId, 'Run SQL', { sql });
     return sessions.run(profileId, runId, sql, ctx as any, limit);
   });
   handle('query:explain', 0, async (profileId: string, runId: string, sql: string, ctx, limit: number) => {
-    await confirmProductionOperation(sessions, profileId, 'Explain SQL');
+    await confirmProductionOperation(sessions, profileId, 'Explain SQL', { sql, planOnly: true });
     return sessions.run(profileId, runId, sql, ctx as any, limit, true);
   });
   handle('query:cancel', null, (runId: string) => sessions.cancel(runId));
@@ -228,6 +238,7 @@ export function registerIpc(sessions: SessionManager): void {
   });
 
   // --- history / saved --------------------------------------------------------
+  handle('history:grid', 0, (sessionId: string) => loadGridHistory(sessions.savedProfileId(sessionId)));
   handle('history:list', 0, (sessionId: string) => loadHistory(sessions.savedProfileId(sessionId)));
   handle('history:clear', 0, (sessionId: string) => clearHistory(sessions.savedProfileId(sessionId)));
   handle('saved:list', 0, (sessionId: string) => loadSaved(sessions.savedProfileId(sessionId)));
@@ -269,7 +280,7 @@ export function registerIpc(sessions: SessionManager): void {
   // --- export -----------------------------------------------------------------
   handle('export:run', null, async (exportId: string, scope, opts) => {
     const exportScope = scope as ExportScope;
-    if (exportScope.kind === 'rerun') await confirmProductionOperation(sessions, exportScope.profileId, 'Re-run SQL for export');
+    if (exportScope.kind === 'rerun') await confirmProductionOperation(sessions, exportScope.profileId, 'Re-run SQL for export', { sql: exportScope.sql });
     const o = opts as { suggestedName: string; nullText: string; bom: boolean };
     // Automated end-to-end tests only: write to a fixed directory instead of showing the save panel.
     const testDir = process.env.EARTHQL_E2E_EXPORT_DIR;

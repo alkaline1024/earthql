@@ -4,6 +4,7 @@ import { Modal } from './common';
 import { BackupSettings } from './BackupSettings';
 import { ShortcutSettings } from './ShortcutSettings';
 
+import type { KeybindingOverrides } from '../../../shared/keybindings';
 import { THEME_OPTIONS } from '../themes';
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
@@ -25,9 +26,26 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const setExportSuccessDialog = useApp((s) => s.setExportSuccessDialog);
   const [tab, setTab] = useState<'general' | 'shortcuts' | 'backup'>('general');
   const [working, setWorking] = useState(false);
+  const savedShortcuts = useApp((s) => s.keybindings);
+  const saveKeybindings = useApp((s) => s.saveKeybindings);
+  const [shortcutDraft, setShortcutDraft] = useState<KeybindingOverrides>();
+  const shortcuts = shortcutDraft ?? savedShortcuts;
+  const hasOverrides = Object.keys(shortcuts).length > 0;
+  const shortcutsChanged = Object.keys(shortcuts).length !== Object.keys(savedShortcuts).length ||
+    Object.entries(shortcuts).some(([id, value]) => savedShortcuts[id] !== value);
+  const shortcutFooter = tab === 'shortcuts' && (hasOverrides || shortcutsChanged) ? <>
+    <button type="button" className="btn" disabled={!hasOverrides} onClick={() => setShortcutDraft({})}>Restore to default</button>
+    <span className="spacer" />
+    {shortcutsChanged && <>
+      <button type="button" className="btn" onClick={() => setShortcutDraft(undefined)}>Cancel</button>
+      <button type="button" className="btn primary" onClick={() => {
+        if (saveKeybindings(shortcuts)) setShortcutDraft(undefined);
+      }}>Save changes</button>
+    </>}
+  </> : undefined;
 
   return (
-    <Modal title="Settings" onClose={() => { if (!working) onClose(); }}>
+    <Modal title="Settings" footer={shortcutFooter} onClose={() => { if (!working) onClose(); }}>
       <div className="segmented settings-tabs" role="tablist" aria-label="Settings sections">
         <button type="button" role="tab" disabled={working} aria-selected={tab === 'general'} className={tab === 'general' ? 'on' : ''} onClick={() => setTab('general')}>
           General
@@ -40,7 +58,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <div hidden={tab !== 'backup'}><BackupSettings setWorking={setWorking} /></div>
-      {tab === 'shortcuts' && <ShortcutSettings />}
+      {tab === 'shortcuts' && <ShortcutSettings overrides={shortcuts} onChange={setShortcutDraft} />}
       {tab === 'general' && (
       <div className="col" style={{ gap: 20 }}>
         <section>

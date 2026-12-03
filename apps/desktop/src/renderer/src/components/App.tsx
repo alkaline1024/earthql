@@ -1,3 +1,5 @@
+import { redo as redoCodeMirror, undo as undoCodeMirror } from '@codemirror/commands';
+import { EditorView } from '@codemirror/view';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { version as appVersion } from '../../../../package.json';
@@ -218,6 +220,17 @@ export function App() {
               window.earthqlBridge.closeWindow(discard && !Object.values(useApp.getState().gridDrafts).some((draft) => draft.saving));
             })();
           }
+        }
+        if (cmd === 'undo' || cmd === 'redo') {
+          const focused = document.activeElement;
+          if (focused?.closest('[data-grid-cell-history]')) return;
+          const editor = focused instanceof HTMLElement && focused.closest('.cm-editor');
+          const view = editor instanceof HTMLElement ? EditorView.findFromDOM(editor) : null;
+          if (view) (cmd === 'undo' ? undoCodeMirror : redoCodeMirror)(view);
+          else if (focused instanceof HTMLElement && (focused.isContentEditable || focused.matches('input, textarea'))) {
+            document.execCommand(cmd);
+          }
+          return;
         }
         if (cmd === 'send-feedback') openFeedback();
         if (cmd === 'open-settings') setSettingsOpen(true);

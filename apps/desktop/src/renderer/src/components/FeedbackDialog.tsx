@@ -56,7 +56,7 @@ export function FeedbackDialog({ screenshot, onClose }: { screenshot: string | n
   }
 
   function send() {
-    if (!ready || !title.trim() || !description.trim()) return;
+    if (!ready || !title.trim()) return;
     void perform(async () => {
       const result = await api.feedback.submit({ id, kind, title, description, screenshot: attach ? image ?? undefined : undefined });
       setReceipt(result.id);
@@ -70,7 +70,7 @@ export function FeedbackDialog({ screenshot, onClose }: { screenshot: string | n
         {pending && <Spinner />}
         <span className="spacer" />
         <button className="btn" disabled={pending} onClick={onClose}>{receipt ? 'Done' : 'Cancel'}</button>
-        {!receipt && <button className="btn primary" disabled={pending || (showSettings ? !url.trim() : !ready || !title.trim() || !description.trim())}
+        {!receipt && <button className="btn primary" disabled={pending || (showSettings ? !url.trim() : !ready || !title.trim())}
           onClick={showSettings ? saveSettings : send}>{showSettings ? 'Save Settings' : 'Send Feedback'}</button>}
       </>
     }>
@@ -112,7 +112,7 @@ export function FeedbackDialog({ screenshot, onClose }: { screenshot: string | n
               <label className="col">Title
                 <input className="input" value={title} maxLength={FEEDBACK_MAX_TITLE} disabled={pending} onChange={(e) => setTitle(e.target.value)} />
               </label>
-              <label className="col">Description
+              <label className="col">Description (optional)
                 <textarea className="input" value={description} rows={4} maxLength={FEEDBACK_MAX_DESCRIPTION} disabled={pending} onChange={(e) => setDescription(e.target.value)} />
               </label>
               {image ? (

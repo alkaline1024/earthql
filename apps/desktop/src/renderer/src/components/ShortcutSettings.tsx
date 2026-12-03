@@ -6,9 +6,12 @@ import {
   findConflict,
   isRebindable,
   shortcutDisplay,
+  shortcutMatchesSearch,
+  sanitizeOverrides,
   toSymbols,
   validateAccelerator,
   type ShortcutDef,
+  type KeybindingOverrides,
 } from '../../../shared/keybindings';
 import { api } from '../api';
 import { useApp } from '../store';
@@ -22,6 +25,8 @@ function PencilIcon() {
   );
 }
 
+const SEARCH_CAPTURE = 'shortcut-search';
+
 interface Problem {
   id: string;
   message: string;
@@ -29,15 +34,15 @@ interface Problem {
   takeOver?: { from: ShortcutDef; accelerator: string };
 }
 
-export function ShortcutSettings() {
-  const overrides = useApp((s) => s.keybindings);
-  const setKeybinding = useApp((s) => s.setKeybinding);
-  const setKeybindings = useApp((s) => s.setKeybindings);
-  const resetKeybinding = useApp((s) => s.resetKeybinding);
-  const resetAllKeybindings = useApp((s) => s.resetAllKeybindings);
+export function ShortcutSettings({ overrides, onChange }: {
+  overrides: KeybindingOverrides;
+  onChange: (overrides: KeybindingOverrides) => void;
+}) {
   const [filter, setFilter] = useState('');
   const [recording, setRecording] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+
+  useEffect(() => setProblem(null), [overrides]);
 
   // Native menu accelerators would fire (and swallow) the keystroke being recorded, so the menu
   // is stripped of them for as long as a row is waiting for keys.
@@ -61,8 +66,16 @@ export function ShortcutSettings() {
         setProblem(null);
         return;
       }
+      if (recording === SEARCH_CAPTURE) {
+        const accelerator = acceleratorFromEvent(event);
+        if (accelerator) {
+          setFilter(toSymbols(accelerator));
+          setRecording(null);
+        }
+        return;
+      }
       if ((event.key === 'Backspace' || event.key === 'Delete') && bare) {
-        setKeybinding(recording, null);
+        onChange({ ...overrides, [recording]: null });
         setRecording(null);
         setProblem(null);
         return;
@@ -74,7 +87,7 @@ export function ShortcutSettings() {
         setProblem({ id: recording, message: invalid });
         return;
       }
-      const conflict = findConflict(recording, accelerator, useApp.getState().keybindings);
+      const conflict = findConflict(recording, accelerator, overrides);
       if (conflict) {
         if (isRebindable(conflict)) {
           setProblem({ id: recording, message: `${toSymbols(accelerator)} is already used by “${conflict.label}”.`, takeOver: { from: conflict, accelerator } });
@@ -84,13 +97,13 @@ export function ShortcutSettings() {
         }
         return;
       }
-      setKeybinding(recording, accelerator);
+      onChange(sanitizeOverrides({ ...overrides, [recording]: accelerator }));
       setRecording(null);
       setProblem(null);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [recording, setKeybinding]);
+  }, [recording, onChange, overrides]);
 
   const needle = filter.trim().toLowerCase();
   const groups = useMemo(
@@ -100,12 +113,11 @@ export function ShortcutSettings() {
         defs: SHORTCUTS.filter(
           (def) =>
             def.category === category &&
-            (!needle || `${def.label} ${def.category} ${def.note ?? ''} ${shortcutDisplay(def, overrides)}`.toLowerCase().includes(needle)),
+            shortcutMatchesSearch(def, overrides, needle),
         ),
       })).filter((group) => group.defs.length),
     [needle, overrides],
   );
-  const modified = Object.keys(overrides).length;
 
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -113,13 +125,15 @@ export function ShortcutSettings() {
         <input
           className="input grow"
           type="search"
-          placeholder="Filter shortcuts"
-          aria-label="Filter shortcuts"
+          placeholder="Search by name or shortcut"
+          aria-label="Search by name or shortcut"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        <button type="button" className="btn small" disabled={!modified} onClick={() => { resetAllKeybindings(); setProblem(null); setRecording(null); }}>
-          Reset all
+        <button type="button" className="btn small" aria-pressed={recording === SEARCH_CAPTURE}
+          onClick={() => { setProblem(null); setRecording(recording === SEARCH_CAPTURE ? null : SEARCH_CAPTURE); }}
+          onBlur={() => { if (recording === SEARCH_CAPTURE) setRecording(null); }}>
+          {recording === SEARCH_CAPTURE ? 'Press shortcut…' : 'Search by keys'}
         </button>
       </div>
       <p className="muted small" style={{ margin: 0 }}>
@@ -151,7 +165,7 @@ export function ShortcutSettings() {
                               type="button"
                               className="btn small"
                               onClick={() => {
-                                setKeybindings({ [rowProblem.takeOver!.from.id]: null, [def.id]: rowProblem.takeOver!.accelerator });
+                                onChange(sanitizeOverrides({ ...overrides, [rowProblem.takeOver!.from.id]: null, [def.id]: rowProblem.takeOver!.accelerator }));
                                 setProblem(null);
                               }}
                             >
@@ -168,7 +182,20 @@ export function ShortcutSettings() {
                         type="button"
                         className="btn small ghost"
                         title={`Restore default (${def.accelerator ? toSymbols(def.accelerator) : 'none'})`}
-                        onClick={() => { resetKeybinding(def.id); setProblem(null); }}
+                        onClick={() => {
+                          const conflict = def.accelerator && findConflict(def.id, def.accelerator, overrides);
+                          if (conflict && def.accelerator) {
+                            setProblem({
+                              id: def.id,
+                              message: `${toSymbols(def.accelerator)} is already used by “${conflict.label}”.`,
+                              takeOver: isRebindable(conflict) ? { from: conflict, accelerator: def.accelerator } : undefined,
+                            });
+                            return;
+                          }
+                          const next = { ...overrides };
+                          delete next[def.id];
+                          onChange(next);
+                        }}
                       >
                         Reset
                       </button>

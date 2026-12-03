@@ -91,6 +91,7 @@ export const api: EarthQLApi = {
     create: (id, spec) => call('write:create', id, spec),
   },
   history: {
+    grid: (id) => call('history:grid', id),
     list: (id) => call('history:list', id),
     clear: (id) => call('history:clear', id),
   },

@@ -58,7 +58,7 @@ The `/exec` endpoint accepts an HTTPS `POST` with `Content-Type: application/jso
 }
 ```
 
-`kind` is `bug` or `suggestion`. Title and description are required and limited to 120 and 4,000 characters. Optional `report.screenshot` is raw base64 JPEG data up to 1,500,000 bytes decoded. The row also contains a UTC timestamp and a `New` status. Sheets stores the supplied text literally, including strings that start with `=`.
+`kind` is `bug` or `suggestion`. Title is required and limited to 120 characters. Description is optional and limited to 4,000 characters. Optional `report.screenshot` is raw base64 JPEG data up to 1,500,000 bytes decoded. The row also contains a UTC timestamp and a `New` status. The receiver matches fields to the Feedback headers in row 1, so columns can be reordered. It leaves the optional `Completed On Version` and `Completed Remark` columns blank for reviewers. Sheets stores the supplied text literally, including strings that start with `=`.
 
 Success returns `{"ok":true,"id":"…"}`. Reusing a successfully stored `id` returns the same receipt. Failures return `{"ok":false,"code":"…"}` with `INVALID`, `UNAUTHORIZED`, `SETUP`, `BUSY`, `RATE_LIMIT`, or `STORAGE`. Inspect the JSON envelope because Apps Script can return it with HTTP 200. EarthQL keeps the report open on failure so the user can retry with the same ID.
 

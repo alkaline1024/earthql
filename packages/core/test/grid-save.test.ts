@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  buildGridInserts, buildGridUpdates, executeAtomicGridUpdates, isEarthQLError, makeError, runGridSave,
-  type ColumnInfo, type DriverConnection, type InsertCell, type TableStructure,
+  buildGridDeletes, buildGridInserts, buildGridUpdates, executeAtomicGridUpdates, isEarthQLError, makeError, runGridSave,
+  type ColumnInfo, type DriverConnection, type GridTransactionQuery, type InsertCell, type TableStructure,
 } from '@earthql/core';
 import { mysqlDialect } from '@earthql/driver-mysql';
 import { postgresDialect } from '@earthql/driver-postgres';
@@ -256,5 +256,60 @@ describe('saving staged grid inserts', () => {
     expect(await runGridSave(conn, structure, { updates: [], inserts: [insert], deletes: [{ key: update.key }] }))
       .toMatchObject({ status: 'error', error: { category: 'unsupported' } });
     expect(conn.openCursor).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('undo data from a committed grid Save', () => {
+  it.each([postgresDialect, mysqlDialect, mssqlDialect])('captures a whole inverse on $driver', async (dialect) => {
+    const oldId = '9007199254740992';
+    const newId = '9007199254740993';
+    const id = (value: string) => [{ column: 'id', value }];
+    const conn = { ...connection(), driver: dialect.driver, dialect };
+    const savedInsert = { id: newId, name: "O'Brien", amount: '123.25', note: null, created_at: 'now saved' };
+    const query = vi.fn<GridTransactionQuery>(async ({ sql, params }, write) => {
+      if (sql.startsWith('UPDATE') || sql.startsWith('DELETE')) return { affected: 1, rows: [] };
+      if (sql.includes('INSERT INTO')) return { affected: 1, rows: [{ id: newId }] };
+      if (sql.includes('LAST_INSERT_ID()')) return { rows: [{ id: newId }] };
+      if (params?.[0].value === oldId) return { rows: [{ id: oldId, name: 'deleted', amount: '7.01', note: null, created_at: 'fixed' }] };
+      if (params?.[0].value === newId) return { rows: [savedInsert] };
+      return { rows: [{ name: 'stored by database' }] };
+    });
+    conn.withGridTransaction = async (_object, run) => run(query);
+    const saved = await runGridSave(conn, structure, { updates: [update], deletes: [{ key: id(oldId) }], inserts: [insert] });
+    expect(saved).toMatchObject({ status: 'ok', rowsAffected: 3, undo: {
+      updates: [{ key: id('1'), changes: [{ column: 'name', original: 'stored by database', value: 'before' }] }],
+      inserts: [{ id: { kind: 'value', value: oldId }, note: { kind: 'null' }, amount: { kind: 'value', value: '7.01' } }],
+      deletes: [{ key: id(newId), original: expect.arrayContaining([{ column: 'name', value: "O'Brien" }]) }],
+      restoreIdentity: [0],
+    } });
+    const [undoDelete] = buildGridDeletes(dialect, structure, saved.undo!.deletes!);
+    expect(undoDelete.params?.map(({ value }) => value)).toContain("O'Brien");
+    expect(query.mock.calls.filter(([, write]) => !!write).length).toBe(dialect.driver === 'mssql' ? 2 : 3);
+  });
+
+  it('returns no inverse when saving a row conflicts or commit is uncertain', async () => {
+    const conn = connection();
+    conn.withGridTransaction = async (_object, run) => run(async () => ({ affected: 0, rows: [] }));
+    expect(await runGridSave(conn, structure, { updates: [update], inserts: [] })).toMatchObject({
+      status: 'error', error: { code: 'GRID_CONFLICT' },
+    });
+    conn.withGridTransaction = async (_object, run) => {
+      await run(async () => ({ affected: 1, rows: [{ name: 'after' }] }));
+      throw makeError('outcome_unknown', 'Commit did not confirm.');
+    };
+    const result = await runGridSave(conn, structure, { updates: [update], inserts: [] });
+    expect(result.status).toBe('outcome_unknown');
+    expect(result.undo).toBeUndefined();
+  });
+
+  it('preserves Databricks insert-only saves without offering an unsafe inverse', async () => {
+    const conn = { ...connection(), driver: 'databricks' as const, dialect: databricksDialect, applyGridUpdates: undefined };
+    const table = { ...structure, gridUpdate: false };
+    const saved = await runGridSave(conn, table, { updates: [], inserts: [insert] });
+    expect(saved.status).toBe('ok');
+    expect(saved.undo).toBeUndefined();
+    expect(await runGridSave(conn, table, { updates: [], inserts: [], deletes: [{ key: update.key }] }))
+      .toMatchObject({ status: 'error', error: { category: 'unsupported' } });
   });
 });

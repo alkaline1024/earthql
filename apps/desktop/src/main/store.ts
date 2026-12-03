@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ConnectionProfile } from '@earthql/core';
-import type { HistoryEntry, SavedQuery } from '../shared/api';
+import type { GridHistoryEntry, HistoryEntry, SavedQuery } from '../shared/api';
 
 // Non-secret local data, stored as JSON under ~/Library/Application Support/EarthQL.
 
@@ -61,6 +61,24 @@ export function saveProfiles(list: ConnectionProfile[]): void {
 const MAX_HISTORY = 500;
 
 const historyFile = (profileId: string) => path.join(dir('history'), `${safeId(profileId)}.json`);
+const gridHistoryFile = () => path.join(dir(), 'grid-history.json');
+const MAX_GRID_HISTORY = 100;
+type StoredGridHistoryEntry = GridHistoryEntry & { profileId: string };
+
+function readGridHistory(): StoredGridHistoryEntry[] {
+  return readJson<StoredGridHistoryEntry[]>(gridHistoryFile(), []);
+}
+
+export function loadGridHistory(profileId: string): GridHistoryEntry[] {
+  return readGridHistory().filter((entry) => entry.profileId === profileId)
+    .map(({ profileId: _profileId, ...entry }) => entry);
+}
+
+export function addGridHistory(profileId: string, entry: GridHistoryEntry): void {
+  const records = readGridHistory();
+  writeJson(gridHistoryFile(), [{ ...entry, profileId }, ...records].slice(0, MAX_GRID_HISTORY));
+}
+
 const savedFile = (profileId: string) => path.join(dir('saved'), `${safeId(profileId)}.json`);
 
 export function loadHistory(profileId: string): HistoryEntry[] {
@@ -90,6 +108,9 @@ export function writeSaved(profileId: string, list: SavedQuery[]): void {
 }
 
 export function deleteProfileData(profileId: string): void {
+  const records = readGridHistory();
+  const remaining = records.filter((entry) => entry.profileId !== profileId);
+  if (remaining.length !== records.length) writeJson(gridHistoryFile(), remaining);
   for (const f of [historyFile(profileId), savedFile(profileId)]) fs.rmSync(f, { force: true });
 }
 

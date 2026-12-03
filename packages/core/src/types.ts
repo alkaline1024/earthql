@@ -40,10 +40,13 @@ export interface SshTunnelOptions {
   hostKeyFingerprint: string;
 }
 
+export type QueryAlertLevel = 'none' | 'writes' | 'all';
+
 interface ProfileBase {
   id: string;
   name: string;
   env: EnvironmentTag;
+  queryAlertLevel?: QueryAlertLevel;
   createdAt: number;
   updatedAt: number;
   /** SSH agent authentication; supported for PostgreSQL, MySQL and SQL Server. */
@@ -422,12 +425,16 @@ export interface GridRowUpdate {
 
 export interface GridRowDelete {
   key: GridRowKey;
+  /** Values captured by Save when this deletion reverses an insert. */
+  original?: { column: string; value: string | null }[];
 }
 
 export interface GridChanges {
   updates: GridRowUpdate[];
   inserts: Record<string, InsertCell>[];
   deletes?: GridRowDelete[];
+  /** Indexes of staged inserts restoring their saved identity values. */
+  restoreIdentity?: number[];
 }
 
 export type ColumnDefault = { kind: 'none' } | { kind: 'literal'; value: string } | { kind: 'expression'; value: string };
@@ -461,6 +468,10 @@ export interface BuiltStatement {
   /** Validation errors; if non-empty the statement must not be run. */
   errors: string[];
   warnings: string[];
+}
+
+export interface GridSaveResult extends WriteResult {
+  undo?: GridChanges;
 }
 
 export interface WriteResult {

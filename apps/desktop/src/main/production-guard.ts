@@ -1,16 +1,20 @@
 import { BrowserWindow, dialog } from 'electron';
-import { makeError } from '@earthql/core';
+import { hasQueryAlertWrite, makeError } from '@earthql/core';
 import type { SessionManager } from './sessions';
 import { loadProfiles } from './store';
+import { queryAlertLevel } from '../shared/query-alerts';
 
-export async function confirmProductionOperation(sessions: SessionManager, sessionId: string, action: string): Promise<void> {
+export async function confirmProductionOperation(sessions: SessionManager, sessionId: string, action: string, query?: { sql: string; planOnly?: boolean }): Promise<void> {
   const live = sessions.get(sessionId);
   const profile = loadProfiles().find((item) => item.id === live.profile.id);
   if (!profile) throw makeError('config', 'The connection profile no longer exists.');
-  if (!/prod/i.test(profile.env.name)) return;
+  if (query) {
+    const level = queryAlertLevel(profile);
+    if (level === 'none' || (level === 'writes' && (query.planOnly || !hasQueryAlertWrite(query.sql, profile.driver)))) return;
+  } else if (!/prod/i.test(profile.env.name)) return;
   const options = {
     type: 'warning' as const,
-    title: 'Production connection',
+    title: query ? 'Query alert' : 'Production connection',
     message: `${action} on ${profile.name}?`,
     detail: `This connection is marked ${profile.env.name}. Verify the target before continuing. SQL may have side effects even when it appears to read data.`,
     buttons: ['Cancel', 'Continue'],
@@ -22,7 +26,7 @@ export async function confirmProductionOperation(sessions: SessionManager, sessi
   const result = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
   if (result.response !== 1) throw makeError('cancelled', 'Cancelled. No changes were sent to the database.');
   const current = loadProfiles().find((item) => item.id === profile.id);
-  if (sessions.get(sessionId) !== live || !current || current.updatedAt !== profile.updatedAt || current.env.name !== profile.env.name) {
+  if (sessions.get(sessionId) !== live || !current || current.updatedAt !== profile.updatedAt || current.env.name !== profile.env.name || current.queryAlertLevel !== profile.queryAlertLevel) {
     throw makeError('cancelled', 'The connection changed while confirmation was open. Try again.');
   }
 }

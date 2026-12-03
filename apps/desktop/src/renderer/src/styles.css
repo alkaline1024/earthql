@@ -3871,3 +3871,16 @@ kbd,
 }
 .json-cell-null { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 .json-cell-error { color: var(--danger); }
+
+.grid-change-list {
+  max-height: 55vh;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.grid-change-list > li + li {
+  margin-top: 8px;
+}
+.grid-change-list code {
+  white-space: pre-wrap;
+}

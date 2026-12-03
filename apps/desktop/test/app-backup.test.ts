@@ -17,7 +17,7 @@ const base = { name: 'Original', env: { name: 'Local', color: '#7755aa' }, creat
 const db = { port: 1234, user: 'user', database: 'example', tls: { mode: 'verify' as const } };
 const profiles: ConnectionProfile[] = [
   { ...base, ...db, id: 'pg', driver: 'postgres' },
-  { ...base, ...db, id: 'my', driver: 'mysql', database: undefined },
+  { ...base, ...db, id: 'my', driver: 'mysql', database: undefined, queryAlertLevel: 'writes' },
   { ...base, ...db, id: 'ss', driver: 'mssql' },
   { ...base, id: 'db', driver: 'databricks', httpPath: '/warehouse', authMode: 'access-token' },
 ];

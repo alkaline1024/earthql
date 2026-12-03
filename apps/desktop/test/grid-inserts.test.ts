@@ -6,7 +6,7 @@ import type { GridDraft } from '../src/renderer/src/store';
 vi.mock('../src/renderer/src/api', () => ({ api: {}, errorInfo: vi.fn(), uid: () => 'fixture-row' }));
 import { DataGrid, type GridEditing } from '../src/renderer/src/components/DataGrid';
 import { copyGridRows, gridRowsFromText } from '../src/renderer/src/grid-clipboard';
-import { gridChangesForSave, gridDraftRowCount, newGridRow, pastedGridRows, stageGridDeletes } from '../src/renderer/src/grid-inserts';
+import { appendGridUndo, gridChangesForSave, gridDraftFromUndo, gridDraftRowCount, newGridRow, pastedGridRows, stageGridDeletes } from '../src/renderer/src/grid-inserts';
 
 const column = (name: string, extra: Partial<ColumnInfo> = {}): ColumnInfo => ({
   name, ordinal: 0, type: 'text', kind: 'text', nullable: false, defaultValue: null, isPrimaryKey: false, ...extra,
@@ -161,4 +161,45 @@ describe('staging new grid rows', () => {
     expect(html).toContain('>7<');
     expect(html).not.toContain('role="dialog"');
   });
+});
+
+
+it('stages a saved inverse as editable pending changes with the original identity', () => {
+  const restoreKey = [{ column: 'id', value: '1' }];
+  const deleteKey = [{ column: 'id', value: '3' }];
+  const draft = gridDraftFromUndo({
+    updates: [{ key: restoreKey, changes: [{ column: 'name', original: 'new', value: 'old' }] }],
+    inserts: [{ id: { kind: 'value', value: '2' } }],
+    restoreIdentity: [0],
+    deletes: [{ key: deleteKey, original: [{ column: 'name', value: 'inserted' }] }],
+  }, () => 'restored');
+  expect(gridDraftRowCount(draft)).toBe(3);
+  expect(draft.rows[gridRowId(restoreKey)].changes[0].value).toBe('old');
+  expect(draft.inserts).toEqual([{ id: 'restored', restoreIdentity: true, values: { id: { kind: 'value', value: '2' } } }]);
+  expect(draft.deletes?.[gridRowId(deleteKey)].original).toEqual([{ column: 'name', value: 'inserted' }]);
+  const withoutDelete = stageGridDeletes(draft, [], ['restored']);
+  expect(gridDraftRowCount(withoutDelete)).toBe(2);
+});
+
+it('composes successive saved edits and keeps the latest database value as the save guard', () => {
+  const key = [{ column: 'id', value: '7' }];
+  const inverse = (original: string, value: string): GridChanges => ({
+    updates: [{ key, changes: [{ column: 'name', original, value }] }], inserts: [],
+  });
+  const start = appendGridUndo(undefined, inverse('last', 'middle'), [], () => 'row');
+  const combined = appendGridUndo(start, inverse('middle', 'first'), [], () => 'row');
+  expect(combined.rows[gridRowId(key)].changes).toEqual([{ column: 'name', original: 'last', value: 'first' }]);
+  expect(() => appendGridUndo(start, inverse('unrelated', 'first'), [], () => 'row')).toThrow('changed between saves');
+});
+
+it('cancels a restored row when undo reaches the save that originally inserted it', () => {
+  const key = [{ column: 'id', value: '7' }];
+  const idColumn = column('id', { isPrimaryKey: true });
+  const restored = appendGridUndo(undefined, { updates: [], inserts: [
+    { id: { kind: 'value', value: '7' }, name: { kind: 'value', value: 'row' } },
+  ], restoreIdentity: [0] }, [idColumn], () => 'row');
+  const result = appendGridUndo(restored, { updates: [], inserts: [], deletes: [
+    { key, original: [{ column: 'name', value: 'row' }] },
+  ] }, [idColumn], () => 'row');
+  expect(gridDraftRowCount(result)).toBe(0);
 });

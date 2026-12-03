@@ -285,6 +285,36 @@ for (const t of TARGETS) {
       }
     });
 
+    it('captures the inverse of a mixed grid Save, including generated identities', async () => {
+      const editObject = { ...object, name: `${table}_undo` };
+      const qualified = conn.dialect.qualify(editObject);
+      const identity = t.driver.id === 'mysql' ? 'BIGINT AUTO_INCREMENT' :
+        t.driver.id === 'mssql' ? 'BIGINT IDENTITY(1, 1)' : 'BIGINT GENERATED ALWAYS AS IDENTITY';
+      await exec(conn, `CREATE TABLE ${qualified} (id ${identity} PRIMARY KEY, note ${t.textType} NULL)`);
+      try {
+        await exec(conn, `INSERT INTO ${qualified} (note) VALUES ('old'), ('deleted')`);
+        const structure = await conn.getStructure(editObject);
+        const key = (value: string) => [{ column: 'id', value }];
+        const saved = await runGridSave(conn, structure, {
+          updates: [{ key: key('1'), changes: [{ column: 'note', original: 'old', value: 'new' }] }],
+          deletes: [{ key: key('2') }],
+          inserts: [{ note: { kind: 'null' } }],
+        });
+        expect(saved).toMatchObject({ status: 'ok', undo: {
+          updates: [{ key: key('1'), changes: [{ column: 'note', original: 'new', value: 'old' }] }],
+          deletes: [{ key: key('3') }],
+          inserts: [{ id: { kind: 'value', value: '2' }, note: { kind: 'value', value: 'deleted' } }],
+          restoreIdentity: [0],
+        } });
+        const read = async () => (await exec(conn, `SELECT id, note FROM ${qualified} ORDER BY id`)).rows.map(([id, note]) => [String(id), note]);
+        expect(await read()).toEqual([['1', 'new'], ['3', null]]);
+        expect(await runGridSave(conn, structure, saved.undo!)).toMatchObject({ status: 'ok', rowsAffected: 3 });
+        expect(await read()).toEqual([['1', 'old'], ['2', 'deleted']]);
+      } finally {
+        await exec(conn, `DROP TABLE ${qualified}`);
+      }
+    });
+
     it('keeps duplicate column names in order and preserves BIGINT', async () => {
       const big = t.driver.id === 'mysql' ? 'CAST(9007199254740993 AS SIGNED)' : 'CAST(9007199254740993 AS BIGINT)';
       const r = await exec(conn, `SELECT 1 AS a, 2 AS a, ${big} AS big`);

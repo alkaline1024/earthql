@@ -1,8 +1,8 @@
 import type { Dialect } from './dialect';
-import type { DriverConnection, StatementInput } from './driver';
-import { makeError } from './errors';
+import type { DriverConnection, GridTransactionQuery, StatementInput } from './driver';
+import { isEarthQLError, makeError } from './errors';
 import { ctxForObject, runWrite } from './runner';
-import type { BuiltStatement, ColumnInfo, GridChanges, GridRowDelete, GridRowUpdate, InsertCell, SqlParam, TableStructure, WriteResult } from './types';
+import type { BuiltStatement, ColumnInfo, GridChanges, GridRowDelete, GridRowUpdate, GridSaveResult, InsertCell, SqlParam, TableStructure, WriteResult } from './types';
 
 export const MAX_GRID_UPDATE_ROWS = 1000;
 
@@ -130,10 +130,7 @@ export function buildGridUpdates(dialect: Dialect, structure: TableStructure, ro
   });
 }
 
-/**
- * DELETE statements for existing rows, matched by primary key only (deleting is final — there is
- * no "original value" to additionally compare, unlike an edited column in buildGridUpdates).
- */
+/** Deletes rows by primary key, with an optional optimistic check for Undo. */
 export function buildGridDeletes(dialect: Dialect, structure: TableStructure, rows: GridRowDelete[]): StatementInput[] {
   const key = gridPrimaryKey(structure);
   if (!structure.gridUpdate || structure.kind !== 'table' || structure.columnsStatus.state !== 'ok' || !key) {
@@ -142,6 +139,7 @@ export function buildGridDeletes(dialect: Dialect, structure: TableStructure, ro
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > MAX_GRID_UPDATE_ROWS) {
     throw makeError('config', `Delete between 1 and ${MAX_GRID_UPDATE_ROWS} rows at a time.`);
   }
+  const columns = new Map(structure.columns.map((column) => [column.name, column]));
   const seen = new Set<string>();
   return rows.map((row) => {
     if (!Array.isArray(row?.key) || row.key.length !== key.length || !key.every((column, i) => row.key[i]?.column === column.name && typeof row.key[i].value === 'string')) {
@@ -160,24 +158,44 @@ export function buildGridDeletes(dialect: Dialect, structure: TableStructure, ro
       validateValue(column, value);
       return dialect.gridUpdateMatch(column, bind(value), false);
     });
+    if (row.original !== undefined && !Array.isArray(row.original)) throw makeError('config', 'Invalid saved row values.');
+    for (const original of row.original ?? []) {
+      const column = columns.get(original?.column);
+      if (!column || !canEditGridColumn(column, key)) throw makeError('config', 'A saved column can no longer be compared.');
+      validateValue(column, original.value);
+      const name = dialect.quoteIdent(column.name);
+      where.push(original.value === null ? `${name} IS NULL` : dialect.gridUpdateMatch(column, bind(original.value), true));
+    }
     return { sql: `DELETE FROM ${dialect.qualify(structure.object)} WHERE ${where.join(' AND ')}`, params };
   });
 }
 
-export async function executeAtomicGridUpdates(statements: StatementInput[], transaction: {
-  begin(): Promise<unknown>;
+export async function executeAtomicGridUpdates(statements: StatementInput[], transaction: GridTransactionLifecycle & {
   update(statement: StatementInput): Promise<number | undefined>;
+}): Promise<void> {
+  return executeGridTransaction(transaction, async () => {
+    for (const row of statements) requireGridRow(await transaction.update(row));
+  });
+}
+
+export function requireGridRow(affected: number | undefined): void {
+  if (affected !== 1) {
+    throw makeError('constraint', 'A row changed or could not be uniquely matched. The batch was rolled back.', { code: 'GRID_CONFLICT' });
+  }
+}
+
+interface GridTransactionLifecycle {
+  begin(): Promise<unknown>;
   commit(): Promise<unknown>;
   rollback(): Promise<unknown>;
   classifyError(error: unknown): ReturnType<DriverConnection['classifyError']>;
-}): Promise<void> {
+}
+
+export async function executeGridTransaction<T>(transaction: GridTransactionLifecycle, run: () => Promise<T>): Promise<T> {
   await transaction.begin();
+  let result: T;
   try {
-    for (const row of statements) {
-      if (await transaction.update(row) !== 1) {
-        throw makeError('constraint', 'A row changed or could not be uniquely matched. The batch was rolled back.', { code: 'GRID_CONFLICT' });
-      }
-    }
+    result = await run();
   } catch (error) {
     try { await transaction.rollback(); }
     catch { throw makeError('outcome_unknown', 'The database did not confirm the rollback. Refresh to verify the stored values before editing again.'); }
@@ -191,6 +209,7 @@ export async function executeAtomicGridUpdates(statements: StatementInput[], tra
     if (info.category === 'network' || info.category === 'timeout') throw makeError('outcome_unknown', 'The database did not confirm the commit. Refresh to verify the stored values before editing again.');
     throw error;
   }
+  return result;
 }
 
 export async function runGridUpdates(conn: DriverConnection, structure: TableStructure, rows: GridRowUpdate[]): Promise<WriteResult> {
@@ -219,7 +238,7 @@ export async function runGridDeletes(conn: DriverConnection, structure: TableStr
 
 }
 
-export function buildGridInserts(dialect: Dialect, structure: TableStructure, rows: Record<string, InsertCell>[]): BuiltStatement[] {
+export function buildGridInserts(dialect: Dialect, structure: TableStructure, rows: Record<string, InsertCell>[], restoreIdentity: number[] = []): BuiltStatement[] {
   if (structure.kind !== 'table' || structure.columnsStatus.state !== 'ok') {
     throw makeError('unsupported', 'Inserting rows requires readable table columns.');
   }
@@ -229,11 +248,13 @@ export function buildGridInserts(dialect: Dialect, structure: TableStructure, ro
   const known = new Map(structure.columns.map((column) => [column.name, column]));
   return rows.map((row, index) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw makeError('config', 'Invalid new row.');
+    const restore = restoreIdentity.includes(index);
+    const writable = (column: ColumnInfo) => canEditGridInsertColumn(column) || (restore && column.isIdentity && !column.isGenerated);
     for (const [name, cell] of Object.entries(row)) {
       const column = known.get(name);
       if (!column || !cell || !['default', 'null', 'value', 'now'].includes(cell.kind)) throw makeError('config', `Invalid new-row value for ${name}.`);
       if (cell.kind !== 'default') {
-        if (!canEditGridInsertColumn(column)) throw makeError('config', `Column ${name} is generated by the database. Use DEFAULT.`);
+        if (!writable(column)) throw makeError('config', `Column ${name} is generated by the database. Use DEFAULT.`);
         if (cell.kind === 'now') {
           if (!isGridDateTime(column)) throw makeError('config', `NOW() requires a date/time column: ${name}.`);
         } else validateValue(column, cell.kind === 'null' ? null : cell.value);
@@ -245,7 +266,7 @@ export function buildGridInserts(dialect: Dialect, structure: TableStructure, ro
         throw makeError('config', `New row ${index + 1}: enter a value for ${column.name}.`);
       }
     }
-    const columns = structure.columns.filter((column) => canEditGridInsertColumn(column) && Object.hasOwn(row, column.name) && row[column.name].kind !== 'default');
+    const columns = structure.columns.filter((column) => writable(column) && Object.hasOwn(row, column.name) && row[column.name].kind !== 'default');
     if (!columns.length) {
       if (dialect.driver === 'databricks') {
         const writable = structure.columns.filter(canEditGridInsertColumn);
@@ -268,11 +289,124 @@ export function buildGridInserts(dialect: Dialect, structure: TableStructure, ro
       rows: [Object.fromEntries(columns.map((column) => [column.name, gridInsertCell(column, row)]))],
     });
     if (statement.errors.length) throw makeError('config', statement.errors.join('\n'));
+    if (columns.some((column) => column.isIdentity) && dialect.driver === 'postgres') {
+      const values = statement.sql.lastIndexOf('\nVALUES\n');
+      statement.sql = statement.sql.slice(0, values) + ' OVERRIDING SYSTEM VALUE' + statement.sql.slice(values);
+    }
     return statement;
   });
 }
 
-export async function runGridSave(conn: DriverConnection, structure: TableStructure, changes: GridChanges): Promise<WriteResult> {
+function gridSnapshot(dialect: Dialect, structure: TableStructure, key: ColumnInfo[], row: GridRowUpdate['key'], columns: ColumnInfo[], lock = false): StatementInput {
+  const target = dialect.qualify(structure.object);
+  const selected = columns.map(({ name, kind, type }) => {
+    const column = dialect.quoteIdent(name);
+    const value = dialect.driver === 'postgres' ? `CAST(${column} AS text)` :
+      dialect.driver === 'mysql' ? `CAST(${column} AS CHAR)` :
+      `CONVERT(nvarchar(max), ${column}${kind === 'date' ? ', 126' :
+        /^(small)?money$/i.test(type) ? ', 2' :
+        /^(real|float)\b/i.test(type) ? ', 3' : ''})`;
+    return `${value} AS ${column}`;
+  });
+  const where = key.map((column, index) => dialect.gridUpdateMatch(column, dialect.placeholder(index), false));
+  return {
+    sql: `SELECT ${selected.join(', ')} FROM ${target}${lock && dialect.driver === 'mssql' ? ' WITH (UPDLOCK, HOLDLOCK)' : ''} WHERE ${where.join(' AND ')}${lock && dialect.driver !== 'mssql' ? ' FOR UPDATE' : ''}`,
+    params: row.map(({ value }) => ({ value })),
+  };
+}
+
+async function insertWithGridKey(dialect: Dialect, structure: TableStructure, key: ColumnInfo[], query: GridTransactionQuery,
+  statement: StatementInput, values: Record<string, InsertCell>, restore: boolean): Promise<GridRowDelete | undefined> {
+  const names = key.map(({ name }) => dialect.quoteIdent(name));
+  let saved: Record<string, string | null> | undefined;
+  if (dialect.driver === 'postgres') {
+    const result = await query({ ...statement, sql: `${statement.sql} RETURNING ${names.map((name) => `${name}::text AS ${name}`).join(', ')}` }, true);
+    requireGridRow(result.affected);
+    saved = result.rows[0];
+  } else if (dialect.driver === 'mssql') {
+    const output = names.map((name) => `CONVERT(nvarchar(max), INSERTED.${name})`).join(', ');
+    const valuesAt = statement.sql.endsWith(' DEFAULT VALUES') ?
+      statement.sql.length - ' DEFAULT VALUES'.length : statement.sql.lastIndexOf('\nVALUES\n');
+    const insert = `${statement.sql.slice(0, valuesAt)} OUTPUT ${output} INTO @earthql_grid_keys${statement.sql.slice(valuesAt)};`;
+    const identity = restore && structure.columns.some((column) => column.isIdentity && values[column.name]?.kind === 'value');
+    const target = dialect.qualify(structure.object);
+    const write = identity ?
+      `SET IDENTITY_INSERT ${target} ON; BEGIN TRY ${insert} SET IDENTITY_INSERT ${target} OFF; END TRY BEGIN CATCH SET IDENTITY_INSERT ${target} OFF; THROW; END CATCH;` : insert;
+    const result = await query({
+      ...statement, sql: `DECLARE @earthql_grid_keys TABLE (${names.map((name) => `${name} nvarchar(max)`).join(', ')}); ${write} SELECT * FROM @earthql_grid_keys;`,
+    });
+    requireGridRow(result.rows.length);
+    saved = result.rows[0];
+  } else {
+    requireGridRow((await query(statement, true)).affected);
+    const identity = key.find((column) => column.isIdentity && values[column.name]?.kind !== 'value');
+    const generated = identity ? (await query({ sql: 'SELECT CAST(LAST_INSERT_ID() AS CHAR) AS id' })).rows[0]?.id : undefined;
+    const lookup = key.flatMap((column) => {
+      const cell = Object.hasOwn(values, column.name) ? values[column.name] : undefined;
+      const value = cell?.kind === 'value' ? cell.value : column === identity && generated !== '0' ? generated : undefined;
+      return typeof value === 'string' ? [{ column: column.name, value }] : [];
+    });
+    if (lookup.length === key.length) saved = (await query(gridSnapshot(dialect, structure, key, lookup, key))).rows[0];
+  }
+  if (!saved || !key.every(({ name }) => Object.hasOwn(saved, name) && typeof saved[name] === 'string')) return undefined;
+  const rowKey = key.map(({ name }) => ({ column: name, value: saved[name]! }));
+  const comparable = structure.columns.filter((column) => canEditGridColumn(column, key));
+  const current = (await query(gridSnapshot(dialect, structure, key, rowKey, [...key, ...comparable]))).rows[0];
+  if (!current || !comparable.every(({ name }) => Object.hasOwn(current, name))) return undefined;
+  return { key: rowKey, original: comparable.map(({ name }) => ({ column: name, value: current[name] })) };
+}
+
+async function saveGridWithUndo(dialect: Dialect, structure: TableStructure, key: ColumnInfo[], query: GridTransactionQuery,
+  changes: GridChanges, updates: StatementInput[], deletes: StatementInput[], inserts: StatementInput[]): Promise<GridChanges | undefined> {
+  const undo: GridChanges = { updates: [], inserts: [], deletes: [], restoreIdentity: [] };
+  const byName = new Map(structure.columns.map((column) => [column.name, column]));
+  const restoredColumns = structure.columns.filter((column) => canEditGridInsertColumn(column) || (column.isIdentity && !column.isGenerated));
+  // Only offer a complete inverse. The standard grid binder cannot round-trip every SQL type.
+  let complete = true;
+  for (const [index, statement] of updates.entries()) {
+    const row = changes.updates[index];
+    requireGridRow((await query(statement, true)).affected);
+    const columns = row.changes.map(({ column }) => byName.get(column)!);
+    const saved = (await query(gridSnapshot(dialect, structure, key, row.key, columns))).rows[0];
+    if (!saved || !columns.every(({ name }) => Object.hasOwn(saved, name))) {
+      complete = false;
+      continue;
+    }
+    undo.updates.push({ key: row.key, changes: row.changes.map(({ column, original }) => ({ column, original: saved[column], value: original })) });
+  }
+  for (const [index, statement] of deletes.entries()) {
+    const row = changes.deletes![index];
+    const restorable = restoredColumns.every((column) => key.includes(column) || canEditGridColumn(column, []) ||
+      (column.isIdentity && INTEGER.test(column.type.trim())));
+    const saved = restorable ? (await query(gridSnapshot(dialect, structure, key, row.key, restoredColumns, true))).rows[0] : undefined;
+    requireGridRow((await query(statement, true)).affected);
+    if (!saved || !restoredColumns.every(({ name }) => Object.hasOwn(saved, name))) {
+      complete = false;
+      continue;
+    }
+    if (restoredColumns.some(({ isIdentity }) => isIdentity)) undo.restoreIdentity!.push(undo.inserts.length);
+    undo.inserts.push(Object.fromEntries(restoredColumns.map(({ name }) => [name, saved[name] === null ?
+      { kind: 'null' } : { kind: 'value', value: saved[name] }])));
+  }
+  for (const [index, statement] of inserts.entries()) {
+    const row = await insertWithGridKey(dialect, structure, key, query, statement, changes.inserts[index], changes.restoreIdentity?.includes(index) ?? false);
+    if (row) undo.deletes!.push(row);
+    else complete = false;
+  }
+  if (!complete) return undefined;
+  try {
+    if (undo.updates.length) buildGridUpdates(dialect, structure, undo.updates);
+    if (undo.deletes!.length) buildGridDeletes(dialect, structure, undo.deletes!);
+    if (undo.inserts.length) buildGridInserts(dialect, structure, undo.inserts, undo.restoreIdentity);
+    return undo;
+  } catch (error) {
+    // A value may be legal in storage yet unsupported by the grid's input validation.
+    if (isEarthQLError(error) && error.category === 'config') return undefined;
+    throw error;
+  }
+}
+
+export async function runGridSave(conn: DriverConnection, structure: TableStructure, changes: GridChanges): Promise<GridSaveResult> {
   const started = Date.now();
   try {
     if (!changes || !Array.isArray(changes.updates) || !Array.isArray(changes.inserts)) throw makeError('config', 'Invalid grid changes.');
@@ -280,12 +414,23 @@ export async function runGridSave(conn: DriverConnection, structure: TableStruct
     const removed = changes.deletes ?? [];
     const count = changes.updates.length + changes.inserts.length + removed.length;
     if (!count || count > MAX_GRID_UPDATE_ROWS) throw makeError('config', `Save between 1 and ${MAX_GRID_UPDATE_ROWS} changed rows at a time.`);
+    const restoreIdentity = changes.restoreIdentity ?? [];
+    if (!Array.isArray(restoreIdentity) || restoreIdentity.some((index) => !Number.isInteger(index) || index < 0 || index >= changes.inserts.length)) {
+      throw makeError('config', 'Invalid restored rows.');
+    }
+    if (restoreIdentity.length && (!conn.withGridTransaction || !structure.gridUpdate || !gridPrimaryKey(structure))) throw makeError('unsupported', 'This table cannot restore saved identity values.');
     const updates = changes.updates.length ? buildGridUpdates(conn.dialect, structure, changes.updates) : [];
-    const inserts = changes.inserts.length ? buildGridInserts(conn.dialect, structure, changes.inserts) : [];
+    const inserts = changes.inserts.length ? buildGridInserts(conn.dialect, structure, changes.inserts, restoreIdentity) : [];
     const deletes = removed.length ? buildGridDeletes(conn.dialect, structure, removed) : [];
     const deletedIds = new Set(removed.map(({ key }) => gridRowId(key)));
     if (changes.updates.some(({ key }) => deletedIds.has(gridRowId(key)))) {
       throw makeError('config', 'A row cannot be updated and deleted in the same Save.');
+    }
+    const key = structure.gridUpdate && gridPrimaryKey(structure);
+    if (conn.withGridTransaction && key) {
+      const undo = await conn.withGridTransaction(structure.object, (query) =>
+        saveGridWithUndo(conn.dialect, structure, key, query, changes, updates, deletes, inserts));
+      return { status: 'ok', rowsAffected: count, durationMs: Date.now() - started, undo };
     }
     if (conn.applyGridUpdates && (structure.gridUpdate || (!updates.length && !deletes.length))) {
       await conn.applyGridUpdates(structure.object, [...updates, ...deletes, ...inserts]);

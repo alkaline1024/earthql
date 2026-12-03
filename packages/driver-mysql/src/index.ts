@@ -37,6 +37,8 @@ import {
   type ResultColumn,
   type Secrets,
   type SectionStatus,
+  requireGridRow,
+  type GridTransactionQuery,
   type StatementInput,
   type TableStructure,
   type TestResult,
@@ -563,6 +565,10 @@ class MysqlConnection implements DriverConnection {
   }
 
   async withInnoDbTransaction<T>(database: string, tables: string[], run: (execute: (statement: StatementInput) => Promise<number>) => Promise<T>): Promise<T> {
+    return this.innoDbTransaction(database, tables, (query) => run(async (statement) => (await query(statement, true)).affected!));
+  }
+
+  private async innoDbTransaction<T>(database: string, tables: string[], run: (query: GridTransactionQuery) => Promise<T>): Promise<T> {
     if (!database || !tables.length) throw makeError('config', 'Select at least one target table.');
     const connection = await this.acquire();
     const client = connection.promise();
@@ -583,11 +589,12 @@ class MysqlConnection implements DriverConnection {
             throw makeError('unsupported', `Transactional writes require an InnoDB table: ${database}.${name}.`);
           }
         }
-        const result = await run(async ({ sql, params }) => {
-          const [header] = params?.length
-            ? await client.execute<ResultSetHeader>(sql, params.map(({ value }) => value))
-            : await client.query<ResultSetHeader>(sql);
-          return header.affectedRows;
+        const result = await run(async ({ sql, params }, write) => {
+          const [result] = params?.length
+            ? await client.execute<ResultSetHeader | mysql.RowDataPacket[]>(sql, params.map(({ value }) => value))
+            : await client.query<ResultSetHeader | mysql.RowDataPacket[]>(sql);
+          return write ? { affected: (result as ResultSetHeader).affectedRows, rows: [] } :
+            { rows: result as Record<string, string | null>[] };
         });
         committing = true;
         await client.query('COMMIT AND NO CHAIN NO RELEASE');
@@ -609,13 +616,13 @@ class MysqlConnection implements DriverConnection {
     }
   }
 
+  async withGridTransaction<T>(object: ObjectPath, run: (query: GridTransactionQuery) => Promise<T>): Promise<T> {
+    return this.innoDbTransaction(this.db(object), [object.name], run);
+  }
+
   async applyGridUpdates(object: ObjectPath, statements: StatementInput[]): Promise<void> {
-    await this.withInnoDbTransaction(this.db(object), [object.name], async (execute) => {
-      for (const statement of statements) {
-        if (await execute(statement) !== 1) {
-          throw makeError('constraint', 'A row changed or could not be uniquely matched. The batch was rolled back.', { code: 'GRID_CONFLICT' });
-        }
-      }
+    await this.withGridTransaction(object, async (query) => {
+      for (const statement of statements) requireGridRow((await query(statement, true)).affected);
     });
   }
 

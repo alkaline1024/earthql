@@ -48,6 +48,16 @@ describe('keybinding store', () => {
     expect(invoke).toHaveBeenLastCalledWith('keybindings:apply', { overrides: {}, suspended: false });
   });
 
+  it('saves the entire draft in one commit, including shortcuts restored to their defaults', () => {
+    useApp.getState().setKeybindings({ 'close-tab': 'CmdOrCtrl+Alt+W', refresh: null });
+    invoke.mockClear();
+    expect(useApp.getState().saveKeybindings({ 'new-sql-tab': 'CmdOrCtrl+Alt+T' })).toBe(true);
+    const overrides = { 'new-sql-tab': 'CmdOrCtrl+Alt+T' };
+    expect(useApp.getState().keybindings).toEqual(overrides);
+    expect(JSON.parse(storage.get('earthql.keybindings')!)).toEqual(overrides);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('keybindings:apply', { overrides, suspended: false });
+  });
+
   it('ignores invalid or built-in entries', () => {
     useApp.getState().setKeybindings({ 'sys-copy': 'CmdOrCtrl+K', run: 'T' });
     expect(useApp.getState().keybindings).toEqual({});

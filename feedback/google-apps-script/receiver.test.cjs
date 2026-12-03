@@ -24,14 +24,16 @@ function fixture(overrides = {}) {
   const opened = { sheets: [], folders: [] };
   const makeSheet = (rows) => ({
     getLastRow: () => rows.length,
+    getLastColumn: () => Math.max(0, ...rows.map((row) => row.length)),
     setFrozenRows: () => {},
     getRange: (start, column = 1, _height = 1, width = 1) => ({
       getValues: () => [Array.from({ length: width }, (_, offset) => rows[start - 1]?.[column - 1 + offset] ?? '')],
+      getA1Notation: () => `A1:${String.fromCharCode(64 + width)}1`,
       getValue: () => rows[start - 1]?.[column - 1] ?? '',
       setValue: (value) => { rows[start - 1][column - 1] = value; },
       setValues: ([row]) => rows.push(Array.from(row)),
       createTextFinder: (id) => ({
-        matchEntireCell: () => ({ findNext: () => rows.slice(start - 1).find(row => row[0] === id) }),
+        matchEntireCell: () => ({ findNext: () => rows.slice(start - 1).find(row => row[column - 1] === id) }),
       }),
     }),
   });
@@ -130,10 +132,48 @@ test('HTTP intake checks the key, stores literal text and returns the same recei
   assert.deepEqual(await submit(key, { ...draft, screenshot: jpeg }), { ok: true, id: draft.id });
   assert.equal(rows.length, 2);
   assert.equal(files.size, 1);
-  assert.equal(rows[1][3], '=1+2');
-  assert.equal(rows[1][4], draft.description);
-  assert.equal(rows[1][8], 'New');
+  assert.deepEqual(Array.from(rows[1]), [
+    draft.id, fixtureTime, draft.appVersion, draft.osVersion, 'https://drive.google.com/file/d/fixture/view',
+    'Bug', draft.title, draft.description, 'New', '', '',
+  ]);
   assert.equal(state.appendOptions.valueInputOption, 'RAW');
+});
+
+test('description can be omitted, empty or whitespace, but has a type and length limit', () => {
+  for (const description of [undefined, '', '  ']) {
+    const { rows, post } = fixture();
+    assert.deepEqual(JSON.parse(post(JSON.stringify({ key, report: { ...draft, description } }))),
+      { ok: true, id: draft.id });
+    assert.equal(rows[1][rows[0].indexOf('Description')], '');
+  }
+  for (const description of [null, 'x'.repeat(4001)]) {
+    const { rows, post } = fixture();
+    assert.deepEqual(JSON.parse(post(JSON.stringify({ key, report: { ...draft, description } }))),
+      { ok: false, code: 'INVALID' });
+    assert.equal(rows.length, 1);
+  }
+});
+
+test('intake follows reordered headers and finds retries by the moved ID column', () => {
+  const { rows, files, post } = fixture();
+  rows[0] = ['Title', 'ID', 'Completed Remark', 'Type', 'EarthQL', 'Status', 'macOS', 'Received UTC', 'Description', 'Screenshot'];
+  const body = JSON.stringify({ key, report: { ...draft, screenshot: jpeg } });
+  assert.deepEqual(JSON.parse(post(body)), { ok: true, id: draft.id });
+  assert.deepEqual(JSON.parse(post(body)), { ok: true, id: draft.id });
+  assert.equal(rows.length, 2);
+  assert.equal(files.size, 1);
+  assert.deepEqual(Array.from(rows[1]), [
+    draft.title, draft.id, '', 'Bug', draft.appVersion, 'New', draft.osVersion, fixtureTime, draft.description,
+    'https://drive.google.com/file/d/fixture/view',
+  ]);
+});
+
+test('missing or duplicate required headers report a setup error before saving attachments', () => {
+  const { rows, files, post } = fixture();
+  rows[0][rows[0].indexOf('Status')] = 'Title';
+  assert.deepEqual(JSON.parse(post(JSON.stringify({ key, report: { ...draft, screenshot: jpeg } }))), { ok: false, code: 'SETUP' });
+  assert.equal(rows.length, 1);
+  assert.equal(files.size, 0);
 });
 
 test('retry after a Sheet failure reuses the existing attachment and inserts one row', () => {

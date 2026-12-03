@@ -9,6 +9,7 @@ import {
   normalizeAccelerator,
   sanitizeOverrides,
   shortcutDisplay,
+  shortcutMatchesSearch,
   shortcutDef,
   splitKeys,
   toAria,
@@ -201,5 +202,26 @@ describe('overrides', () => {
     expect(sanitizeOverrides('nope')).toEqual({});
     expect(sanitizeOverrides(null)).toEqual({});
     expect(sanitizeOverrides([])).toEqual({});
+  });
+});
+
+describe('Data grid restore shortcuts and search', () => {
+  it('keeps restore distinct from cell undo and redo', () => {
+    const restore = { ctrlKey: true, metaKey: true };
+    expect(matchesAccelerator(key('KeyZ', restore), effectiveAccelerator('grid-restore-saved', {}))).toBe(true);
+    expect(matchesAccelerator(key('KeyZ', { ...restore, shiftKey: true }), effectiveAccelerator('grid-undo-restore', {}))).toBe(true);
+    expect(matchesAccelerator(key('KeyZ', restore), effectiveAccelerator('editor-undo', {}))).toBe(false);
+    expect(shortcutDef('editor-undo')?.category).toBe('Data grid');
+    expect(shortcutDef('editor-redo')?.category).toBe('Data grid');
+  });
+
+  it('searches by readable chords, key symbols and the effective binding', () => {
+    const restore = shortcutDef('grid-restore-saved')!;
+    expect(shortcutMatchesSearch(restore, {}, 'Control + Command + Z')).toBe(true);
+    expect(shortcutMatchesSearch(restore, {}, '⌃⌘Z')).toBe(true);
+    expect(shortcutMatchesSearch(restore, {}, '⇧⌃⌘Z')).toBe(false);
+    expect(shortcutMatchesSearch(restore, { [restore.id]: 'CmdOrCtrl+K' }, '⌘K')).toBe(true);
+    expect(shortcutMatchesSearch(restore, { [restore.id]: 'CmdOrCtrl+K' }, '⌃⌘Z')).toBe(false);
+    expect(shortcutMatchesSearch(shortcutDef('grid-open')!, {}, 'Enter')).toBe(true);
   });
 });

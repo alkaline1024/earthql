@@ -56,17 +56,7 @@ export function scanSqlChunk(text: string, driver: DriverId, final: boolean, sta
     }
     // block comment (PostgreSQL allows nesting)
     if (c === '/' && next === '*') {
-      let depth = 1;
-      i += 2;
-      while (i < n && depth > 0) {
-        if (driver === 'postgres' && text[i] === '/' && text[i + 1] === '*') {
-          depth++;
-          i += 2;
-        } else if (text[i] === '*' && text[i + 1] === '/') {
-          depth--;
-          i += 2;
-        } else i++;
-      }
+      i = skipBlockComment(text, i, driver);
       continue;
     }
     // quoted strings / identifiers
@@ -122,6 +112,21 @@ function atLineStart(text: string, i: number, startsLine: boolean): boolean {
   let j = i - 1;
   while (j >= 0 && (text[j] === ' ' || text[j] === '\t')) j--;
   return j < 0 ? startsLine : text[j] === '\n';
+}
+
+function skipBlockComment(text: string, start: number, driver: DriverId): number {
+  let depth = 1;
+  let i = start + 2;
+  while (i < text.length && depth > 0) {
+    if (driver === 'postgres' && text[i] === '/' && text[i + 1] === '*') {
+      depth++;
+      i += 2;
+    } else if (text[i] === '*' && text[i + 1] === '/') {
+      depth--;
+      i += 2;
+    } else i++;
+  }
+  return i;
 }
 
 function skipQuoted(text: string, i: number, q: string, driver: DriverId): number {
@@ -226,4 +231,56 @@ export function isReadOnlyStatement(sql: string, driver: DriverId): boolean {
     return false;
   }
   return true;
+}
+
+const ALERT_WRITES = new Set(['CREATE', 'INSERT', 'UPDATE', 'DELETE']);
+
+function alertWords(sql: string, driver: DriverId): string[] {
+  const words: string[] = [];
+  let i = 0;
+  while (i < sql.length) {
+    const char = sql[i];
+    const pair = sql.slice(i, i + 2);
+    if (pair === '--' || (char === '#' && driver === 'mysql')) {
+      const end = sql.indexOf('\n', i + 1);
+      i = end < 0 ? sql.length : end + 1;
+    } else if (pair === '/*') {
+      i = skipBlockComment(sql, i, driver);
+    } else if (char === "'" || char === '"' || (char === '`' && driver !== 'mssql')) {
+      i = skipQuoted(sql, i, char, driver);
+    } else if (char === '[' && driver === 'mssql') {
+      i = skipUntil(sql, i + 1, ']', true);
+    } else {
+      const dollarTag = char === '$' && driver === 'postgres' && !isIdentChar(sql[i - 1])
+        ? /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i, i + 64))?.[0] : undefined;
+      if (dollarTag) {
+        const end = sql.indexOf(dollarTag, i + dollarTag.length);
+        i = end < 0 ? sql.length : end + dollarTag.length;
+      } else if (isIdentChar(char)) {
+        const start = i++;
+        while (isIdentChar(sql[i])) i++;
+        words.push(sql.slice(start, i).toUpperCase());
+      } else {
+        i++;
+      }
+    }
+  }
+  return words;
+}
+
+/** Checks the changes covered by the connection's write-only query alert. */
+export function hasQueryAlertWrite(sql: string, driver: DriverId): boolean {
+  return splitStatements(sql, driver).some(({ sql: statement }) => {
+    const words = alertWords(statement, driver);
+    const keyword = words[0];
+    if (ALERT_WRITES.has(keyword)) return true;
+    if (keyword === 'EXPLAIN' && !words.includes('ANALYZE') && !words.includes('ANALYSE')) return false;
+    const select = words.indexOf('SELECT');
+    if ((driver === 'mssql' || driver === 'postgres') && select >= 0 && words.indexOf('INTO', select + 1) >= 0) return true;
+    return words.some((word, index) => {
+      if (!ALERT_WRITES.has(word)) return false;
+      if (word !== 'UPDATE') return true;
+      return words[index - 1] !== 'FOR' && words.slice(Math.max(0, index - 3), index).join(' ') !== 'FOR NO KEY';
+    });
+  });
 }

@@ -81,6 +81,7 @@ describe.skipIf(!configured)('Databricks SQL warehouse', () => {
     ] });
     expect(result.error).toBeUndefined();
     expect(result.status).toBe('ok');
+    expect(result.undo).toBeUndefined();
     const request = { object, filters: [], sort: { column: 'id', dir: 'asc' as const }, offset: 0, pageSize: 1 };
     const first = await runBrowse(conn, request, structure.columns);
     expect(first.hasMore).toBe(true);

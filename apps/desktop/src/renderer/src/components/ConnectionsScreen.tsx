@@ -13,6 +13,7 @@ import {
 } from '@earthql/core';
 import { createPortal } from 'react-dom';
 import { api, errorInfo, onMenuCommand, uid } from '../api';
+import { isQueryAlertLevel, queryAlertLevel } from '../../../shared/query-alerts';
 import { ENV_PRESETS } from '../../../shared/environments';
 import { useApp } from '../store';
 import { ContextSubmenu as ConnectionMenuBranch } from './ContextSubmenu';
@@ -915,6 +916,17 @@ function ProfileEditor({
           <input type="color" value={p.env.color} onChange={(e) => set('env', { ...p.env, color: e.target.value })} title="Colour" style={{ width: 28, height: 24, border: 'none', background: 'none' }} />
         </div>
         <span className="help">Shown on every tab and on every write confirmation for this connection.</span>
+
+        <label className="lbl" htmlFor="query-alert-level">Alert level</label>
+        <select id="query-alert-level" className="select" value={queryAlertLevel(p)} onChange={(event) => {
+          if (isQueryAlertLevel(event.target.value)) set('queryAlertLevel', event.target.value);
+        }}>
+          <option value="none">No alerts</option>
+          <option value="writes">Alert on CREATE, INSERT, UPDATE and DELETE</option>
+          <option value="all">Alert on all queries</option>
+        </select>
+        <span className="help">Applies to SQL queries run from this connection.</span>
+
 
         {p.driver === 'databricks' ? (
           <>

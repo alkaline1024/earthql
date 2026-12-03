@@ -15,6 +15,8 @@ import type {
   ErrorInfo,
   ExecContext,
   Filter,
+  GridChanges,
+  GridSaveResult,
   GridRowDelete,
   GridRowUpdate,
   InsertSpec,
@@ -76,6 +78,13 @@ export interface RunResponse {
   runId: string;
   results: StatementResult[];
   cancel: 'none' | 'requested' | 'confirmed' | 'completed-before-cancel';
+}
+
+export interface GridHistoryEntry {
+  id: string;
+  savedAt: number;
+  object: ObjectPath;
+  changes: GridChanges;
 }
 
 export interface HistoryEntry {
@@ -248,12 +257,13 @@ export interface EarthQLApi {
     previewInsert(profileId: string, spec: InsertSpec): Promise<BuiltStatement>;
     insert(profileId: string, spec: InsertSpec): Promise<WriteResult>;
     updateCells(profileId: string, object: ObjectPath, rows: GridRowUpdate[]): Promise<WriteResult>;
-    saveGrid(profileId: string, object: ObjectPath, changes: import('@earthql/core').GridChanges): Promise<WriteResult>;
+    saveGrid(profileId: string, object: ObjectPath, changes: GridChanges): Promise<GridSaveResult & { historyWarning?: boolean }>;
     deleteRows(profileId: string, object: ObjectPath, rows: GridRowDelete[]): Promise<WriteResult>;
     previewCreate(profileId: string, spec: CreateTableSpec): Promise<BuiltStatement>;
     create(profileId: string, spec: CreateTableSpec): Promise<WriteResult>;
   };
   history: {
+    grid(sessionId: string): Promise<GridHistoryEntry[]>;
     list(profileId: string): Promise<HistoryEntry[]>;
     clear(profileId: string): Promise<void>;
   };

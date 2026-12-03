@@ -1,3 +1,4 @@
+import { isQueryAlertLevel } from '../shared/query-alerts';
 import { BrowserWindow, dialog } from 'electron';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -21,10 +22,10 @@ const context = (value: unknown) => backupObject(value) && [value.catalog, value
 
 function cleanProfile(value: unknown): ConnectionProfile {
   if (!backupObject(value)) throw invalid();
-  const { id, name, env, createdAt, updatedAt, driver, host, ssh } = value;
+  const { id, name, env, createdAt, updatedAt, driver, host, ssh, queryAlertLevel } = value;
   if (!validId(id) || !string(name) || !backupObject(env) || !string(env.name) || !string(env.color) ||
-      !number(createdAt) || !number(updatedAt) || !string(host)) throw invalid();
-  const base = { id, name, env: { name: env.name, color: env.color }, createdAt, updatedAt, host };
+      !number(createdAt) || !number(updatedAt) || !string(host) || (queryAlertLevel !== undefined && !isQueryAlertLevel(queryAlertLevel))) throw invalid();
+  const base = { id, name, env: { name: env.name, color: env.color }, createdAt, updatedAt, host, ...(queryAlertLevel !== undefined ? { queryAlertLevel } : {}) };
   if (driver === 'databricks') {
     const { httpPath, authMode, clientId, catalog, schema, azureTenantId } = value;
     if (!string(httpPath) || (authMode !== 'oauth-m2m' && authMode !== 'access-token') ||

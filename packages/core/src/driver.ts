@@ -46,6 +46,13 @@ export interface StatementInput {
   params?: SqlParam[];
 }
 
+export interface GridTransactionResult {
+  affected?: number;
+  rows: Record<string, string | null>[];
+}
+
+export type GridTransactionQuery = (statement: StatementInput, write?: boolean) => Promise<GridTransactionResult>;
+
 export interface CursorOptions {
   onPhase?: (phase: QueryPhase) => void;
 }
@@ -65,6 +72,7 @@ export interface DriverConnection {
   openExplainCursor?(stmt: StatementInput, ctx: ExecContext, opts?: CursorOptions): QueryCursor;
   /** Apply grid statements on a single connection in an atomic transaction. */
   applyGridUpdates?(object: ObjectPath, statements: StatementInput[]): Promise<void>;
+  withGridTransaction?<T>(object: ObjectPath, run: (query: GridTransactionQuery) => Promise<T>): Promise<T>;
   /** Run data-only writes on one connection after locking and verifying the target tables. */
   withInnoDbTransaction?<T>(database: string, tables: string[], run: (execute: (statement: StatementInput) => Promise<number>) => Promise<T>): Promise<T>;
   /** Execute a compiled table-management batch on one database session. */

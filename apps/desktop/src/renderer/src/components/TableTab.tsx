@@ -17,6 +17,7 @@ import {
   type ErrorInfo,
   type Filter,
   type FilterOp,
+  type GridChanges,
   type GridRowUpdate,
   type InsertCell,
   type ObjectKind,
@@ -30,9 +31,11 @@ import type { StructureEdit } from '../../../shared/table-actions';
 import type { TableImportFormat } from '../../../shared/api';
 import { api, errorInfo, uid } from '../api';
 import type { GridRowsClipboard } from '../grid-clipboard';
-import { gridChangesForSave, gridDraftRowCount, insertCell, newGridRow, pastedGridRows, stageGridDeletes } from '../grid-inserts';
+import { cancelCellEdit, cellEditStep, recordCellEdit, type CellEditHistory } from '../grid-cell-history';
+import { appendGridUndo, gridChangesForSave, gridDraftRowCount, insertCell, newGridRow, pastedGridRows, stageGridDeletes } from '../grid-inserts';
 import { parseSavedFilters, savedFiltersKey, type SavedFilter } from '../saved-filters';
-import { noteError, profileOf, useApp } from '../store';
+import { noteError, profileOf, useApp, type GridDraft } from '../store';
+import { GridChangeList } from './GridChangeList';
 import { DataGrid, type GridChoice, type GridEditing, type TableGridActions } from './DataGrid';
 import { ContextBar } from './ContextBar';
 import { ErrorView, Modal, Spinner, StateView, formatDuration, plural } from './common';
@@ -103,6 +106,11 @@ type DraftFilter = Filter & { applied?: Filter };
 const sameFilter = (a: Filter, b: Filter) =>
   a.column === b.column && a.op === b.op && (a.value ?? '') === (b.value ?? '') && (a.value2 ?? '') === (b.value2 ?? '') && (a.join ?? 'and') === (b.join ?? 'and');
 
+interface GridUndoProgress {
+  previousDrafts: (GridDraft | undefined)[];
+  draft: GridDraft | undefined;
+}
+
 export function TableTab({
   tabId,
   profileId,
@@ -129,6 +137,8 @@ export function TableTab({
   const [structureErr, setStructureErr] = useState<ErrorInfo | null>(null);
   const [privileges, setPrivileges] = useState<ObjectPrivileges | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
+  const [undoHistory, setUndoHistory] = useState<GridChanges[]>([]);
+  const undoProgress = useRef<GridUndoProgress | undefined>(undefined);
   const conn = useApp((s) => s.connections[profileId]);
   const profile = profileOf(profileId)?.profile;
 
@@ -194,6 +204,8 @@ export function TableTab({
     try {
       await api.tableActions.saveStructure(profileId, object, edits);
       setEdits([]);
+      setUndoHistory([]);
+      undoProgress.current = undefined;
       setDataVersion((version) => version + 1);
       await loadStructure(true);
       useApp.getState().toast('ok', 'Table structure saved.');
@@ -246,6 +258,9 @@ export function TableTab({
           editBlocked={privileges?.update === 'no' ? 'This account has no UPDATE privilege on this table.' : null}
           active={active}
           refreshVersion={refreshVersion}
+          undoHistory={undoHistory}
+          setUndoHistory={setUndoHistory}
+          undoProgress={undoProgress}
         />
       ) : (
         <>
@@ -275,6 +290,9 @@ function DataView({
   editBlocked,
   active,
   refreshVersion,
+  undoHistory,
+  setUndoHistory,
+  undoProgress,
 }: {
   initialFilters?: Filter[];
   tabId: string;
@@ -286,6 +304,9 @@ function DataView({
   editBlocked: string | null;
   active: boolean;
   refreshVersion: number;
+  undoHistory: GridChanges[];
+  setUndoHistory: React.Dispatch<React.SetStateAction<GridChanges[]>>;
+  undoProgress: React.MutableRefObject<GridUndoProgress | undefined>;
 }) {
   const sc = useShortcuts();
   // Each row remembers a snapshot of what was last applied (`applied`); `filters` is the list of those
@@ -318,8 +339,24 @@ function DataView({
   const gridScrollPosition = useRef<{ top: number; left: number } | null>(null);
   const backupVersion = useApp((s) => s.backupVersion);
   const draft = useApp((s) => s.gridDrafts[tabId]);
+  const [showChanges, setShowChanges] = useState(false);
   const [dismissedSaveError, setDismissedSaveError] = useState<ErrorInfo>();
   const setDraft = useApp((s) => s.setGridDraft);
+  const cellHistory = useRef<CellEditHistory>({ undo: [], redo: [] });
+
+  function recordCellDraft(next: GridDraft | undefined, group?: object) {
+    const current = useApp.getState().gridDrafts[tabId];
+    recordCellEdit(cellHistory.current, current, next, group);
+    setDraft(tabId, next);
+  }
+
+  function cancelInlineEdit(group: object): boolean {
+    const step = cancelCellEdit(cellHistory.current, useApp.getState().gridDrafts[tabId], group);
+    if (!step) return false;
+    setDraft(tabId, step.before);
+    return true;
+  }
+
   const toast = useApp((s) => s.toast);
   useEffect(() => {
     try {
@@ -430,7 +467,7 @@ function DataView({
 
   const saveChanges = useCallback(async () => {
     const current = useApp.getState().gridDrafts[tabId];
-    if (!current || current.saving || current.error?.category === 'outcome_unknown' || loading || showExport || showSql ||
+    if (!current || current.saving || current.error?.category === 'outcome_unknown' || loading || showExport || showSql || showChanges ||
       ((Object.keys(current.rows).length > 0 || Object.keys(current.deletes ?? {}).length > 0) && !editable) || (current.inserts?.length && insertBlocked)) return;
     setDraft(tabId, { ...current, error: undefined, saving: true });
     try {
@@ -446,21 +483,39 @@ function DataView({
       const update = await api.write.saveGrid(profileId, object, gridChangesForSave(structure?.columns ?? [], {
         updates: Object.values(current.rows), inserts: current.inserts?.map(({ values }) => values) ?? [],
         deletes: Object.values(current.deletes ?? {}),
+        restoreIdentity: current.inserts?.flatMap((row, index) => row.restoreIdentity ? [index] : []),
       }));
       if (update.status !== 'ok') {
+        if (update.status === 'outcome_unknown') {
+          setUndoHistory([]);
+          undoProgress.current = undefined;
+        }
         setDraft(tabId, { ...current, saving: false, error: update.error ?? { category: 'unknown', message: 'The database did not confirm the changes.' } });
         if (update.error) noteError(profileId, update.error);
         return;
       }
+      const progress = undoProgress.current;
+      setUndoHistory((previous) => {
+        if (progress?.draft === current) return previous.slice(progress.previousDrafts.length);
+        return update.undo ? [update.undo, ...(progress?.draft ? [] : previous.slice(progress?.previousDrafts.length ?? 0))].slice(0, 100) : [];
+      });
+      undoProgress.current = undefined;
+      cellHistory.current = { undo: [], redo: [] };
+      useApp.setState((state) => ({ gridHistoryVersion: state.gridHistoryVersion + 1 }));
       setDraft(tabId, undefined);
       toast('ok', `Saved ${update.rowsAffected ?? rowCount} ${(update.rowsAffected ?? rowCount) === 1 ? 'row' : 'rows'}.`);
+      if (update.historyWarning) toast('info', 'Changes were saved to the database. This entry could not be stored in local History.');
       await load(true);
     } catch (err) {
       const info = errorInfo(err);
+      if (info.category === 'outcome_unknown') {
+        setUndoHistory([]);
+        undoProgress.current = undefined;
+      }
       noteError(profileId, info);
       setDraft(tabId, { ...current, saving: false, error: info });
     }
-  }, [editable, insertBlocked, load, loading, object, profileId, rowCount, setDraft, showExport, showSql, structure, tabId, toast]);
+  }, [editable, insertBlocked, load, loading, object, profileId, rowCount, setDraft, setUndoHistory, undoProgress, showChanges, showExport, showSql, structure, tabId, toast]);
 
   useEffect(() => {
     void load();
@@ -474,6 +529,98 @@ function DataView({
     return off;
   }, [active, saveChanges]);
 
+  const depth = !draft && undoProgress.current?.draft ? 0 : undoProgress.current?.previousDrafts.length ?? 0;
+  const nextUndo = undoHistory[depth];
+  const historyAvailable = !showChanges && !showSql && !showExport && !importFormat && filterName === null;
+  const canUndo = !!nextUndo && (!draft || draft === undoProgress.current?.draft) && historyAvailable &&
+    (!(nextUndo.updates.length || nextUndo.deletes?.length) || !!editable) &&
+    (!nextUndo.inserts.length || !insertBlocked);
+  const undoSave = useCallback(() => {
+    const current = useApp.getState().gridDrafts[tabId];
+    const progress = !current && undoProgress.current?.draft ? undefined : undoProgress.current;
+    const inverse = undoHistory[progress?.previousDrafts.length ?? 0];
+    if (!historyAvailable) return;
+    if (!inverse) {
+      toast('info', 'No saved changes are available to restore in this tab.');
+      return;
+    }
+    if (current && current !== progress?.draft) {
+      if (!current.saving) toast('info', 'Save or discard pending edits before restoring saved changes.');
+      return;
+    }
+    if (!canUndo || !editable) return;
+    try {
+      const combined = appendGridUndo(current, inverse, editable, uid);
+      const count = gridDraftRowCount(combined);
+      if (count > MAX_GRID_UPDATE_ROWS) {
+        toast('info', `Changes can contain up to ${MAX_GRID_UPDATE_ROWS} rows. Save or discard them before continuing.`);
+        return;
+      }
+      const next = count ? combined : undefined;
+      undoProgress.current = { previousDrafts: [...(progress?.previousDrafts ?? []), current], draft: next };
+      cellHistory.current = { undo: [], redo: [] };
+      setDraft(tabId, next);
+    } catch (error) {
+      toast('info', errorInfo(error).message);
+    }
+  }, [canUndo, editable, historyAvailable, setDraft, tabId, toast, undoHistory, undoProgress]);
+
+  const canRedo = historyAvailable && !!depth && draft === undoProgress.current?.draft;
+  const redoSave = useCallback(() => {
+    const current = useApp.getState().gridDrafts[tabId];
+    const progress = undoProgress.current;
+    if (!canRedo || !progress?.previousDrafts.length || current !== progress.draft) return;
+    const next = progress.previousDrafts.at(-1);
+    const previousDrafts = progress.previousDrafts.slice(0, -1);
+    undoProgress.current = previousDrafts.length ? { previousDrafts, draft: next } : undefined;
+    cellHistory.current = { undo: [], redo: [] };
+    setDraft(tabId, next);
+  }, [canRedo, setDraft, tabId, undoProgress]);
+
+  const replayCellEdit = useCallback((direction: 'undo' | 'redo') => {
+    const current = useApp.getState().gridDrafts[tabId];
+    if (!historyAvailable || current?.saving || current?.error?.category === 'outcome_unknown') return;
+    const history = cellHistory.current;
+    const step = cellEditStep(history, direction, current);
+    if (!step) return;
+    document.activeElement?.closest<HTMLElement>('.grid-wrap')?.focus();
+    history[direction].pop();
+    history[direction === 'undo' ? 'redo' : 'undo'].push(step);
+    setDraft(tabId, direction === 'undo' ? step.before : step.after);
+  }, [historyAvailable, setDraft, tabId]);
+
+  useEffect(() => {
+    if (!active) return;
+    return window.earthqlBridge.on('menu:command', (command) => {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const focused = document.activeElement;
+      const textInput = focused instanceof HTMLElement && (focused.isContentEditable ||
+        focused.matches('input, textarea, select') || focused.closest('.cm-editor'));
+      if (command === 'grid-restore-saved') undoSave();
+      else if (command === 'grid-undo-restore') redoSave();
+      else if ((command === 'undo' || command === 'redo') && (!textInput || focused?.closest('[data-grid-cell-history]'))) {
+        replayCellEdit(command);
+      }
+    });
+  }, [active, redoSave, replayCellEdit, undoSave]);
+
+  // During development the renderer can reload while the native shortcut menu is still on an older build.
+  useEffect(() => {
+    if (!active) return;
+    const restoreFromKeyboard = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || document.querySelector('[aria-modal="true"]')) return;
+      const restore = matchesAccelerator(event, effectiveAccelerator('grid-restore-saved', sc.overrides));
+      const undoRestore = matchesAccelerator(event, effectiveAccelerator('grid-undo-restore', sc.overrides));
+      if (!restore && !undoRestore) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (restore) undoSave();
+      else redoSave();
+    };
+    window.addEventListener('keydown', restoreFromKeyboard, true);
+    return () => window.removeEventListener('keydown', restoreFromKeyboard, true);
+  }, [active, redoSave, sc.overrides, undoSave]);
+
   function stageRows(values: Record<string, InsertCell>[]) {
     const current = useApp.getState().gridDrafts[tabId];
     if (!structure || !result || insertBlocked || loading || current?.saving || current?.error?.category === 'outcome_unknown') return;
@@ -483,6 +630,7 @@ function DataView({
       return;
     }
     const inserts = [...(current?.inserts ?? []), ...values.map((row) => ({ id: uid(), values: row }))];
+    cellHistory.current = { undo: [], redo: [] };
     setDraft(tabId, { rows: current?.rows ?? {}, inserts, deletes: current?.deletes });
     const first = structure.columns.findIndex((column) => canEditGridInsertColumn(column) &&
       result.columns.some(({ name }) => name === column.name));
@@ -530,6 +678,7 @@ function DataView({
       toast('error', `Save up to ${MAX_GRID_UPDATE_ROWS} changed rows at a time.`);
       return;
     }
+    cellHistory.current = { undo: [], redo: [] };
     setDraft(tabId, next);
     setFocusCell(undefined);
     if (ids.length) setGridEpoch((previous) => previous + 1);
@@ -574,16 +723,17 @@ function DataView({
     isNow: (row, col) => cellExpression(row, col) === 'now',
     canDefault: (row, col) => gridEditing.canEdit(row, col) &&
       (row >= (result?.rows.length ?? 0) || (!!gridColumns[col] && isGridDateTime(gridColumns[col]))),
-    setDefault: (row, col) => changeGridCell(row, col, null, 'default'),
-    setNow: (row, col) => changeGridCell(row, col, null, 'now'),
+    setDefault: (row, col, group) => changeGridCell(row, col, null, 'default', group),
+    setNow: (row, col, group) => changeGridCell(row, col, null, 'now', group),
     changed: (row, col) => {
       const key = rowKeys[row];
       return !!key && !!draft?.rows[gridRowId(key)]?.changes.some((change) => change.column === result?.columns[col]?.name);
     },
-    change: changeGridCell,
+    change: (row, col, value, group) => changeGridCell(row, col, value, undefined, group),
+    cancelEdit: cancelInlineEdit,
   };
 
-  function changeGridCell(row: number, col: number, value: string | null, expression?: 'default' | 'now') {
+  function changeGridCell(row: number, col: number, value: string | null, expression?: 'default' | 'now', group?: object) {
     const key = rowKeys[row];
     const column = gridColumns[col];
     const current = useApp.getState().gridDrafts[tabId];
@@ -593,7 +743,7 @@ function DataView({
       value = null;
     }
     if (row >= result.rows.length) {
-      changeInsertCell(row, col, expression ? { kind: expression } : value === null ? { kind: 'null' } : { kind: 'value', value });
+      changeInsertCell(row, col, expression ? { kind: expression } : value === null ? { kind: 'null' } : { kind: 'value', value }, group);
       return;
     }
     if (!key) return;
@@ -606,22 +756,25 @@ function DataView({
     }
     const existing = before?.changes.find((cell) => cell.column === column.name);
     const original = existing ? existing.original : originalCell === null ? null : cellToText(originalCell);
+    if (existing ? existing.value === value && existing.expression === expression : original === value && !expression) return;
     const changes = (before?.changes ?? []).filter((cell) => cell.column !== column.name);
     if (expression || value !== original) changes.push({ column: column.name, original, value, ...(expression ? { expression } : {}) });
     const rows: Record<string, GridRowUpdate> = { ...current?.rows };
     if (changes.length) rows[id] = { key, changes };
     else delete rows[id];
-    setDraft(tabId, Object.keys(rows).length || current?.inserts?.length || Object.keys(current?.deletes ?? {}).length ?
-      { rows, inserts: current?.inserts, deletes: current?.deletes } : undefined);
+    recordCellDraft(Object.keys(rows).length || current?.inserts?.length || Object.keys(current?.deletes ?? {}).length ?
+      { rows, inserts: current?.inserts, deletes: current?.deletes } : undefined, group);
   }
 
-  function changeInsertCell(row: number, col: number, value: InsertCell) {
+  function changeInsertCell(row: number, col: number, value: InsertCell, group?: object) {
     const current = useApp.getState().gridDrafts[tabId];
     const name = result?.columns[col]?.name;
     const index = row - (result?.rows.length ?? 0);
     if (!name || !current?.inserts?.[index] || !gridEditing.canEdit(row, col)) return;
-    setDraft(tabId, { rows: current.rows, deletes: current.deletes, inserts: current.inserts.map((insert, i) =>
-      i === index ? { ...insert, values: { ...insert.values, [name]: value } } : insert) });
+    const before = current.inserts[index].values[name];
+    if (before?.kind === value.kind && (value.kind !== 'value' || (before.kind === 'value' && before.value === value.value))) return;
+    recordCellDraft({ rows: current.rows, deletes: current.deletes, inserts: current.inserts.map((insert, i) =>
+      i === index ? { ...insert, values: { ...insert.values, [name]: value } } : insert) }, group);
   }
 
   const columnNames = structure?.columns.map((c) => c.name) ?? result?.columns.map((c) => c.name) ?? [];
@@ -767,8 +920,12 @@ function DataView({
           </span>
         )}
         <span className="spacer" />
-        {!!rowCount && <span className="pill info">{rowCount} pending {rowCount === 1 ? 'row' : 'rows'}</span>}
-        {!!rowCount && <button className="btn small" disabled={saving} onClick={() => { setDraft(tabId, undefined); setFocusCell(undefined); setGridEpoch((i) => i + 1); if (unknownOutcome) void load(); }}>Discard</button>}
+        {cellEditStep(cellHistory.current, 'undo', draft) && <button className="btn small" title={sc.hint('Undo Cell Edit', 'editor-undo')} onClick={() => replayCellEdit('undo')}>Undo Cell Edit</button>}
+        {cellEditStep(cellHistory.current, 'redo', draft) && <button className="btn small" title={sc.hint('Redo Cell Edit', 'editor-redo')} onClick={() => replayCellEdit('redo')}>Redo Cell Edit</button>}
+        {!!undoHistory.length && <button className="btn small" disabled={!canUndo} title={sc.hint('Restore Saved Changes', 'grid-restore-saved')} onClick={undoSave}>Restore Saved Changes</button>}
+        {!!depth && <button className="btn small" disabled={!canRedo} title={sc.hint('Undo Restore Saved Changes', 'grid-undo-restore')} onClick={redoSave}>Undo Restore Saved Changes</button>}
+        {!!rowCount && <button className="btn small" disabled={saving} onClick={() => setShowChanges(true)}>Changes ({rowCount})</button>}
+        {!!rowCount && <button className="btn small" disabled={saving} onClick={() => { undoProgress.current = undefined; cellHistory.current = { undo: [], redo: [] }; setDraft(tabId, undefined); setFocusCell(undefined); setGridEpoch((i) => i + 1); if (unknownOutcome) void load(); }}>Discard</button>}
         <span title={draft?.inserts?.length || deleteCount ? sc.hint('Save pending rows', 'save') :
           editBlocked ?? (!editable ? 'Cell editing requires a supported transactional table with a primary key.' : sc.hint('Save cell edits', 'save'))}>
           <button className="btn small" disabled={!rowCount || saving || loading || !!unknownOutcome ||
@@ -793,6 +950,15 @@ function DataView({
           <ErrorView error={draft.error} compact onDismiss={() => setDismissedSaveError(draft.error)} />
         </div>
       )}
+      {showChanges && draft && <Modal title="Changes" onClose={() => setShowChanges(false)} footer={
+        <button className="btn primary" autoFocus onClick={() => setShowChanges(false)}>Done</button>
+      }>
+        <GridChangeList changes={{
+          updates: Object.values(draft.rows),
+          inserts: draft.inserts?.map(({ values }) => values) ?? [],
+          deletes: Object.values(draft.deletes ?? {}),
+        }} />
+      </Modal>}
       {filterName !== null && <Modal title="Save filters" narrow onClose={() => setFilterName(null)}>
         <form onSubmit={(event) => {
           event.preventDefault();

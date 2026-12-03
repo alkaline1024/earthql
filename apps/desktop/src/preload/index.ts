@@ -16,7 +16,7 @@ const INVOKE = new Set([
   'query:run', 'query:explain', 'query:cancel', 'query:more', 'query:closeCursor', 'query:saveFile', 'query:rowsAsInsert',
   'write:previewInsert', 'write:insert', 'write:previewCreate', 'write:create',
   'write:updateCells', 'write:deleteRows', 'write:saveGrid',
-  'history:list', 'history:clear', 'saved:list', 'saved:save', 'saved:remove',
+  'history:grid', 'history:list', 'history:clear', 'saved:list', 'saved:save', 'saved:remove',
   'export:run', 'export:cancel',
   'tableActions:run', 'tableActions:saveStructure',
   'tableFiles:export', 'tableFiles:read', 'tableFiles:import', 'tableFiles:release', 'tableFiles:cancel',

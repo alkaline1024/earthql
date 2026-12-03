@@ -6,7 +6,8 @@ import {
   PullBuffer,
   binaryCell,
   classifyNodeError,
-  executeAtomicGridUpdates,
+  executeGridTransaction,
+  requireGridRow,
   isGridText,
   makeError,
   formatUtcDate,
@@ -43,6 +44,7 @@ import {
   type ResultColumn,
   type Secrets,
   type SectionStatus,
+  type GridTransactionQuery,
   type StatementInput,
   type TableStructure,
   type TestResult,
@@ -601,21 +603,27 @@ class MssqlConnection implements DriverConnection {
   }
 
   async applyGridUpdates(object: ObjectPath, statements: StatementInput[]): Promise<void> {
+    await this.withGridTransaction(object, async (query) => {
+      for (const statement of statements) requireGridRow((await query(statement, true)).affected);
+    });
+  }
+
+  async withGridTransaction<T>(object: ObjectPath, run: (query: GridTransactionQuery) => Promise<T>): Promise<T> {
     const transaction = new sql.Transaction(await this.pool(object.database));
-    await executeAtomicGridUpdates(statements, {
+    return executeGridTransaction({
       begin: () => transaction.begin(),
-      update: async (statement) => {
-        const params = statement.params ?? [];
-        if (params.length > MAX_PARAMS) throw makeError('config', 'Too many columns were edited in one row.');
-        const request = transaction.request();
-        params.forEach(({ value }, index) => request.input(`p${index}`, sql.NVarChar(sql.MAX), value));
-        const result = await request.query(`${statement.sql}; SELECT @@ROWCOUNT AS earthql_affected_rows;`);
-        return Array.isArray(result.recordsets) ? result.recordsets.at(-1)?.[0]?.earthql_affected_rows : undefined;
-      },
       commit: () => transaction.commit(),
       rollback: () => transaction.rollback(),
       classifyError: (error) => this.classifyError(error),
-    });
+    }, () => run(async (statement, write) => {
+      const params = statement.params ?? [];
+      if (params.length > MAX_PARAMS) throw makeError('config', 'Too many columns were edited in one row.');
+      const request = transaction.request();
+      params.forEach(({ value }, index) => request.input(`p${index}`, sql.NVarChar(sql.MAX), value));
+      const result = await request.query(write ? `${statement.sql}; SELECT @@ROWCOUNT AS earthql_affected_rows;` : statement.sql);
+      const rows = (Array.isArray(result.recordsets) ? result.recordsets.at(-1) : undefined) ?? [];
+      return write ? { affected: rows[0]?.earthql_affected_rows, rows: [] } : { rows };
+    }));
   }
 
   async completionSchema(ctx: ExecContext): Promise<CompletionSchema> {

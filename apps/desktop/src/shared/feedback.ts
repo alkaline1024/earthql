@@ -8,7 +8,7 @@ export interface FeedbackDraft {
   id: string;
   kind: FeedbackKind;
   title: string;
-  description: string;
+  description?: string;
   screenshot?: string;
 }
 

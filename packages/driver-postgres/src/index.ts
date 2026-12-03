@@ -5,7 +5,8 @@ import {
   Dialect,
   binaryCell,
   classifyNodeError,
-  executeAtomicGridUpdates,
+  executeGridTransaction,
+  requireGridRow,
   isGridText,
   isEarthQLError,
   kindFromTypeName,
@@ -35,6 +36,7 @@ import {
   type ResultColumn,
   type Secrets,
   type SectionStatus,
+  type GridTransactionQuery,
   type StatementInput,
   type TableStructure,
   type TestResult,
@@ -563,16 +565,24 @@ class PostgresConnection implements DriverConnection {
   }
 
   async applyGridUpdates(object: ObjectPath, statements: StatementInput[]): Promise<void> {
+    await this.withGridTransaction(object, async (query) => {
+      for (const statement of statements) requireGridRow((await query(statement, true)).affected);
+    });
+  }
+
+  async withGridTransaction<T>(object: ObjectPath, run: (query: GridTransactionQuery) => Promise<T>): Promise<T> {
     const client = await this.acquire(object.database);
     let discard = false;
     try {
-      await executeAtomicGridUpdates(statements, {
+      return await executeGridTransaction({
         begin: () => client.query('BEGIN'),
-        update: async (statement) => (await client.query(statement.sql, statement.params?.map(({ value }) => value))).rowCount ?? undefined,
         commit: () => client.query('COMMIT'),
         rollback: async () => { try { await client.query('ROLLBACK'); } catch (error) { discard = true; throw error; } },
         classifyError: (error) => this.classifyError(error),
-      });
+      }, () => run(async (statement) => {
+        const result = await client.query<Record<string, string | null>>(statement.sql, statement.params?.map(({ value }) => value));
+        return { affected: result.rowCount ?? undefined, rows: result.rows };
+      }));
     } finally {
       client.release(discard);
     }

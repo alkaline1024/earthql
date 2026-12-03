@@ -5,6 +5,7 @@ import { api, errorInfo } from '../api';
 import { filterHistory } from '../history-filter';
 import { fillSnippet, snippetVariables } from '../sql-snippets';
 import { useApp } from '../store';
+import { GridHistory } from './GridHistory';
 import { formatDuration, Modal } from './common';
 import { useShortcuts } from './Shortcut';
 
@@ -29,6 +30,7 @@ export function QueryLibrary({
   onOpen: (sql: string, ctx?: ExecContext) => void;
   onSaved: (q: SavedQuery) => void;
 }) {
+  const [historyTab, setHistoryTab] = useState<'sql' | 'grid'>('sql');
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyProfileId, setHistoryProfileId] = useState(profileId);
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -53,12 +55,13 @@ export function QueryLibrary({
 
   useEffect(reload, [reload, version, mode, backupVersion]);
   useEffect(() => {
+    if (mode !== 'history' || historyTab !== 'sql') return;
     let active = true;
     setHistory([]);
     api.history.list(historyProfileId).then((entries) => { if (active) setHistory(entries); })
       .catch((error) => { if (active) toast('error', `Query history could not be loaded: ${errorInfo(error).message}`); });
     return () => { active = false; };
-  }, [historyProfileId, historyVersion, version, toast, backupVersion]);
+  }, [historyProfileId, historyVersion, version, toast, backupVersion, mode, historyTab]);
   useEffect(() => {
     if (!connections[historyProfileId]) setHistoryProfileId(profileId);
   }, [connections, historyProfileId, profileId]);
@@ -88,10 +91,38 @@ export function QueryLibrary({
     toast('ok', `Saved “${item.name}”.`);
   }
 
+  const historyTabs = <div className="subtabs" role="group" aria-label="History">
+    <button className={historyTab === 'sql' ? 'on' : ''} aria-pressed={historyTab === 'sql'} onClick={() => setHistoryTab('sql')}>SQL Queries</button>
+    <button className={historyTab === 'grid' ? 'on' : ''} aria-pressed={historyTab === 'grid'} onClick={() => {
+      setConfirmClear(false);
+      setHistoryTab('grid');
+    }}>Data Grid</button>
+  </div>;
+
+  const connectionPicker = (
+    <label>Connection <select className="select" value={historyProfileId} onChange={(event) => {
+            setConfirmClear(false);
+            setHistoryProfileId(event.target.value);
+          }}>
+            {Object.entries(connections).map(([id, connection]) => <option key={id} value={id}>
+              {profiles.find(({ profile }) => profile.id === connection.profileId)?.profile.name ?? connection.profileId}
+              {connection.scope ? ` (${connection.scope.name})` : ''}
+            </option>)}
+          </select></label>
+  );
+
+  if (mode === 'history' && historyTab === 'grid') return (
+    <div className="side-panel">
+      <div className="toolbar" style={{ background: 'transparent' }}>{historyTabs}</div>
+      <div style={{ padding: '6px 10px' }}>{connectionPicker}</div>
+      <GridHistory key={historyProfileId} sessionId={historyProfileId} />
+    </div>
+  );
+
   return (
     <div className="side-panel">
       <div className="toolbar" style={{ background: 'transparent' }}>
-        <b>{mode === 'history' ? 'Query history' : 'Queries'}</b>
+        {mode === 'history' ? historyTabs : <b>Queries</b>}
         <span className="spacer" />
         {mode === 'history' &&
           (confirmClear ? (
@@ -119,15 +150,7 @@ export function QueryLibrary({
       <div style={{ padding: '6px 10px' }}>
         <input className="input" style={{ width: '100%' }} placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
         {mode === 'history' && <div className="col" style={{ marginTop: 6, gap: 6 }}>
-          <label>Connection <select className="select" value={historyProfileId} onChange={(event) => {
-            setConfirmClear(false);
-            setHistoryProfileId(event.target.value);
-          }}>
-            {Object.entries(connections).map(([id, connection]) => <option key={id} value={id}>
-              {profiles.find(({ profile }) => profile.id === connection.profileId)?.profile.name ?? connection.profileId}
-              {connection.scope ? ` (${connection.scope.name})` : ''}
-            </option>)}
-          </select></label>
+          {connectionPicker}
           <label>Status <select className="select" value={historyStatus} onChange={(event) => setHistoryStatus(event.target.value as HistoryEntry['status'] | 'all')}>
             <option value="all">All</option><option value="ok">Succeeded</option><option value="error">Failed</option>
             <option value="cancelled">Cancelled</option><option value="outcome_unknown">Outcome unknown</option>

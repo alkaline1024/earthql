@@ -95,8 +95,8 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'editor-accept-completion', label: 'Accept autocomplete suggestion', category: 'SQL Query', kind: 'fixed', keys: '⇥', note: 'Indents when no suggestion is showing.' },
   { id: 'editor-outdent', label: 'Outdent', category: 'SQL Query', kind: 'fixed', keys: '⇧⇥' },
   { id: 'editor-complete', label: 'Show autocomplete', category: 'SQL Query', kind: 'fixed', accelerator: 'Ctrl+Space' },
-  { id: 'editor-undo', label: 'Undo', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+Z' },
-  { id: 'editor-redo', label: 'Redo', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+Shift+Z' },
+  { id: 'editor-undo', label: 'Undo Cell Edit', category: 'Data grid', kind: 'fixed', accelerator: 'CmdOrCtrl+Z', note: 'Also undoes text edits in the SQL editor.' },
+  { id: 'editor-redo', label: 'Redo Cell Edit', category: 'Data grid', kind: 'fixed', accelerator: 'CmdOrCtrl+Shift+Z', note: 'Also redoes text edits in the SQL editor.' },
   { id: 'editor-find', label: 'Find in SQL / filter table rows', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+F' },
   { id: 'editor-comment', label: 'Toggle comment', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+/' },
   { id: 'editor-move-line-up', label: 'Move line up', category: 'SQL Query', kind: 'fixed', accelerator: 'Alt+Up' },
@@ -117,7 +117,9 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'grid-paste-rows', label: 'Paste rows', category: 'Data grid', kind: 'fixed', keys: '⌘V', note: 'Copied rows are staged as new rows in a table. Text editing keeps native paste.' },
   { id: 'grid-paste-fill', label: 'Paste into selected cells', category: 'Data grid', kind: 'app', accelerator: 'CmdOrCtrl+Shift+V' },
   { id: 'grid-select-all', label: 'Select all cells', category: 'Data grid', kind: 'fixed', keys: '⌘A', note: 'With a cell selection focused in the grid. Selects all loaded rows and columns.' },
-  { id: 'grid-open', label: 'Quick Look / edit cell', category: 'Data grid', kind: 'fixed', keys: '↵ F2' },
+  { id: 'grid-restore-saved', label: 'Restore Saved Changes', category: 'Data grid', kind: 'menu', accelerator: 'CmdOrCtrl+Ctrl+Z', command: 'grid-restore-saved' },
+  { id: 'grid-undo-restore', label: 'Undo Restore Saved Changes', category: 'Data grid', kind: 'menu', accelerator: 'CmdOrCtrl+Ctrl+Shift+Z', command: 'grid-undo-restore' },
+  { id: 'grid-open', label: 'Quick Look / edit cell', category: 'Data grid', kind: 'fixed', keys: '↵ F2', note: 'You can also type directly into a selected editable cell.' },
   { id: 'grid-tab', label: 'Next / previous cell', category: 'Data grid', kind: 'fixed', keys: '⇥ ⇧⇥', note: 'Wraps across rows; continues editing in editable cells. Stays in the grid at the first and last cell.' },
   { id: 'grid-move', label: 'Move selection', category: 'Data grid', kind: 'fixed', keys: '↑ ↓ ← →' },
   { id: 'grid-extend', label: 'Extend selection', category: 'Data grid', kind: 'fixed', keys: '⇧↑ ⇧↓ ⇧← ⇧→', note: 'Or ⇧-click, or drag with the mouse.' },
@@ -234,6 +236,32 @@ export function shortcutDisplay(def: ShortcutDef, overrides: KeybindingOverrides
   if (def.kind === 'fixed') return def.keys ?? (def.accelerator ? toSymbols(def.accelerator) : '');
   const accelerator = effectiveAccelerator(def.id, overrides);
   return accelerator ? toSymbols(accelerator) : '';
+}
+
+const SEARCH_MODIFIERS: Record<string, string> = { '⌘': 'Cmd', '⌃': 'Ctrl', '⌥': 'Alt', '⇧': 'Shift' };
+const SEARCH_KEYS: Record<string, string> = {
+  '↵': 'Enter', '⏎': 'Enter', '⌫': 'Backspace', '⌦': 'Delete', '⎋': 'Escape', '⇥': 'Tab', '␣': 'Space',
+  '↑': 'Up', '↓': 'Down', '←': 'Left', '→': 'Right', '+': 'Plus',
+};
+
+function shortcutSearchChord(value: string): string | null {
+  let chord = value.trim().replace(/\s*\+\s*/g, '+');
+  if (chord.endsWith('++')) chord = chord.slice(0, -1) + 'Plus';
+  const symbols = [...chord];
+  const modifiers: string[] = [];
+  while (symbols.length > 1 && SEARCH_MODIFIERS[symbols[0]]) modifiers.push(SEARCH_MODIFIERS[symbols.shift()!]);
+  const key = symbols.join('');
+  return normalizeAccelerator([...modifiers, SEARCH_KEYS[key] ?? key].join('+'));
+}
+
+export function shortcutMatchesSearch(def: ShortcutDef, overrides: KeybindingOverrides, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  const display = shortcutDisplay(def, overrides);
+  if (!needle || `${def.label} ${def.category} ${def.note ?? ''} ${display}`.toLowerCase().includes(needle)) return true;
+  const chord = shortcutSearchChord(query);
+  if (!chord) return false;
+  return chord === effectiveAccelerator(def.id, overrides) ||
+    display.split(/\s+/).some((keys) => shortcutSearchChord(keys) === chord);
 }
 
 export function effectiveAccelerator(id: string, overrides: KeybindingOverrides): string | null {

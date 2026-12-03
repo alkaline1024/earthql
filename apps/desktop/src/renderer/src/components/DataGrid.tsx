@@ -48,12 +48,13 @@ export interface GridEditing {
   nullable(col: number): boolean;
   choices?(row: number, col: number): GridChoice[];
   changed(row: number, col: number): boolean;
-  change(row: number, col: number, value: string | null): void;
+  change(row: number, col: number, value: string | null, group?: object): void;
+  cancelEdit?(group: object): boolean;
   isDefault?(row: number, col: number): boolean;
   canDefault?(row: number, col: number): boolean;
-  setDefault?(row: number, col: number): void;
+  setDefault?(row: number, col: number, group?: object): void;
   isNow?(row: number, col: number): boolean;
-  setNow?(row: number, col: number): void;
+  setNow?(row: number, col: number, group?: object): void;
 }
 
 /** Table-level actions shown in the context menu; each is independently optional so the caller
@@ -171,16 +172,17 @@ export function DataGrid({
   const colKey = columns.map((c) => c.name + ':' + c.type).join('|');
   const [widths, setWidths] = useState<number[]>(() => initialWidths(columns, rows));
   // `anchor` is where a selection started (mousedown / plain click); `sel` is the "focus" cell —
-  // the one arrow-keys/Enter/double-click act on, same as the single-cell selection always was.
+  // the one keyboard navigation and cell editing act on.
   // anchor === sel is a single cell; otherwise they bound a drag/shift-extended rectangle.
   const [anchor, setAnchor] = useState<{ r: number; c: number } | null>(null);
   const [sel, setSel] = useState<{ r: number; c: number } | null>(null);
-  const [jsonEditor, setJsonEditor] = useState<{ r: number; c: number; text: string; isNull: boolean } | null>(null);
+  const [jsonEditor, setJsonEditor] = useState<{ r: number; c: number; text: string; isNull: boolean; typed?: boolean } | null>(null);
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ col: ResultColumn; value: Cell; expression?: 'DEFAULT' | 'NOW()' } | null>(null);
-  const [editor, setEditor] = useState<{ r: number; c: number; initial: string | null; initialDefault?: boolean; initialNow?: boolean } | null>(null);
+  const [editor, setEditor] = useState<{ r: number; c: number; initial: string | null; initialDefault?: boolean; initialNow?: boolean; typed?: boolean } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const dragging = useRef(false);
+  const editOnClick = useRef<{ r: number; c: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const focusBeforeMenu = useRef<HTMLElement | null>(null);
 
@@ -210,7 +212,9 @@ export function DataGrid({
   }
 
   function extendSelect(r: number, c: number) {
-    if (dragging.current) setSel({ r, c });
+    if (!dragging.current) return;
+    if (editOnClick.current && (editOnClick.current.r !== r || editOnClick.current.c !== c)) editOnClick.current = null;
+    setSel({ r, c });
   }
 
   const rangeBounds = anchor && sel
@@ -273,18 +277,21 @@ export function DataGrid({
     window.addEventListener('mouseup', up);
   };
 
-  function openCell(r: number, c: number) {
+  function openCell(r: number, c: number, typed?: string) {
     const value = rows[r][c];
     if (editing?.canEdit(r, c) && (columns[c].kind === 'json' || /^jsonb?$/i.test(columns[c].type.trim()))) {
-      setJsonEditor({ r, c, text: value === null ? '' : cellToText(value), isNull: value === null });
+      setJsonEditor({ r, c, text: typed ?? (value === null ? '' : cellToText(value)), isNull: typed === undefined && value === null, typed: typed !== undefined });
       setJsonError(null);
       return;
     }
-    if (editing?.canEdit(r, c)) setEditor({
-      r, c, initial: value === null ? null : cellToText(value),
-      initialDefault: editing.isDefault?.(r, c), initialNow: editing.isNow?.(r, c),
-    });
-    else setViewer({ col: columns[c], value, expression: editing?.isNow?.(r, c) ? 'NOW()' : editing?.isDefault?.(r, c) ? 'DEFAULT' : undefined });
+    if (editing?.canEdit(r, c)) {
+      const session = {
+        r, c, initial: value === null ? null : cellToText(value), typed: typed !== undefined,
+        initialDefault: editing.isDefault?.(r, c), initialNow: editing.isNow?.(r, c),
+      };
+      setEditor(session);
+      if (typed !== undefined) editing.change(r, c, typed, session);
+    } else setViewer({ col: columns[c], value, expression: editing?.isNow?.(r, c) ? 'NOW()' : editing?.isDefault?.(r, c) ? 'DEFAULT' : undefined });
   }
 
   function finishEdit() {
@@ -540,6 +547,13 @@ export function DataGrid({
     if ((e.key === 'Enter' || e.key === 'F2') && rows[sel.r]) {
       e.preventDefault();
       openCell(sel.r, sel.c);
+      return;
+    }
+    const singleSelection = anchor?.r === sel.r && anchor.c === sel.c;
+    if (singleSelection && editing?.canEdit(sel.r, sel.c) &&
+      !e.metaKey && ((!e.ctrlKey && !e.altKey) || e.getModifierState('AltGraph')) && /^\P{C}$/u.test(e.key)) {
+      e.preventDefault();
+      openCell(sel.r, sel.c, e.key);
     }
   };
 
@@ -699,15 +713,16 @@ export function DataGrid({
                     </svg>
                     <select aria-label={`Choose ${col.name}, row ${rowOffset + vr.index + 1}`} value={selectedChoice >= 0 ? selectedChoice : ''}
                       tabIndex={-1}
-                      onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
+                      onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
                       onKeyDown={(event) => event.stopPropagation()}
                       onChange={(event) => {
                         const choice = choices[Number(event.target.value)];
                         if (!choice || choice.disabled) return;
-                        if (choice.expression === 'default') editing?.setDefault?.(vr.index, ci);
-                        else if (choice.expression === 'now') editing?.setNow?.(vr.index, ci);
-                        else editing?.change(vr.index, ci, choice.value);
-                        if (editor?.r === vr.index && editor.c === ci) finishEdit();
+                        const group = editor?.r === vr.index && editor.c === ci ? editor : undefined;
+                        if (choice.expression === 'default') editing?.setDefault?.(vr.index, ci, group);
+                        else if (choice.expression === 'now') editing?.setNow?.(vr.index, ci, group);
+                        else editing?.change(vr.index, ci, choice.value, group);
+                        if (group) finishEdit();
                       }}>
                       <option value="" disabled>Choose a value</option>
                       {choices.map((choice, index) => <option key={index} value={index} disabled={choice.disabled}>{choice.label}</option>)}
@@ -718,9 +733,23 @@ export function DataGrid({
                     key={ci}
                     className={`gcell${col.kind === 'number' ? ' num' : ''}${inRange(vr.index, ci) ? ' range' : inActiveRow(vr.index) ? ' row-active' : ''}${editing?.changed(vr.index, ci) ? ' draft-cell' : ''}`}
                     style={{ width: widths[ci], boxShadow: rangeEdgeShadow(vr.index, ci) }}
-                    onMouseDown={(event) => { if (event.button === 0) beginSelect(vr.index, ci, event.shiftKey); }}
+                    onMouseDown={(event) => {
+                      if (event.button !== 0) return;
+                      const sameCell = sel?.r === vr.index && sel.c === ci && anchor?.r === vr.index && anchor.c === ci;
+                      editOnClick.current = sameCell && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+                        editing?.canEdit(vr.index, ci) ? { r: vr.index, c: ci } : null;
+                      beginSelect(vr.index, ci, event.shiftKey);
+                    }}
+                    onClick={() => {
+                      const target = editOnClick.current;
+                      editOnClick.current = null;
+                      if (target?.r === vr.index && target.c === ci && editing?.canEdit(vr.index, ci)) openCell(vr.index, ci);
+                    }}
+                    onMouseLeave={() => {
+                      if (dragging.current) editOnClick.current = null;
+                    }}
                     onMouseEnter={(event) => { if (event.buttons === 1) extendSelect(vr.index, ci); }}
-                    onDoubleClick={() => openCell(vr.index, ci)}
+                    onDoubleClick={() => { if (!editing?.canEdit(vr.index, ci)) openCell(vr.index, ci); }}
                     onContextMenu={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
@@ -734,7 +763,9 @@ export function DataGrid({
                     {editor?.r === vr.index && editor.c === ci && editing?.canEdit(vr.index, ci) ? (
                       <div
                         className="grid-cell-editor"
+                        data-grid-cell-history={editing.cancelEdit ? true : undefined}
                         onMouseDown={(event) => event.stopPropagation()}
+                        onClick={(event) => event.stopPropagation()}
                         onDoubleClick={(event) => event.stopPropagation()}
                         onBlur={(event) => {
                           if (!event.currentTarget.contains(event.relatedTarget)) setEditor(null);
@@ -746,15 +777,21 @@ export function DataGrid({
                           aria-label={`Edit ${col.name}, row ${rowOffset + vr.index + 1}`}
                           value={editing.isNow?.(vr.index, ci) ? 'NOW()' : cellToText(row[ci])}
                           placeholder={editing.isNow?.(vr.index, ci) ? 'NOW()' : editing.isDefault?.(vr.index, ci) ? 'DEFAULT' : row[ci] === null ? 'NULL' : undefined}
-                          onFocus={(event) => event.currentTarget.select()}
-                          onChange={(event) => editing.change(vr.index, ci, event.target.value)}
+                          onFocus={(event) => {
+                            const input = event.currentTarget;
+                            if (editor.typed) input.setSelectionRange(input.value.length, input.value.length);
+                            else input.select();
+                          }}
+                          onChange={(event) => editing.change(vr.index, ci, event.target.value, editor)}
                           onKeyDown={(event) => {
                             event.stopPropagation();
                             if (event.key === 'Escape') {
                               event.preventDefault();
-                              if (editor.initialNow) editing.setNow?.(vr.index, ci);
-                              else if (editor.initialDefault) editing.setDefault?.(vr.index, ci);
-                              else editing.change(vr.index, ci, editor.initial);
+                              if (!editing.cancelEdit?.(editor)) {
+                                if (editor.initialNow) editing.setNow?.(vr.index, ci, editor);
+                                else if (editor.initialDefault) editing.setDefault?.(vr.index, ci, editor);
+                                else editing.change(vr.index, ci, editor.initial, editor);
+                              }
                               finishEdit();
                             } else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                               event.preventDefault();
@@ -764,12 +801,12 @@ export function DataGrid({
                         />
                         {dateTimeChoices && choiceControl}
                         {!dateTimeChoices && editing.nullable(ci) && (
-                          <button type="button" title="Set SQL NULL" onMouseDown={(event) => event.preventDefault()} onClick={() => { editing.change(vr.index, ci, null); finishEdit(); }}>
+                          <button type="button" title="Set SQL NULL" onMouseDown={(event) => event.preventDefault()} onClick={() => { editing.change(vr.index, ci, null, editor); finishEdit(); }}>
                             NULL
                           </button>
                         )}
                         {!dateTimeChoices && editing.canDefault?.(vr.index, ci) && <button type="button" title="Use the database default" onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => { editing.setDefault?.(vr.index, ci); finishEdit(); }}>DEFAULT</button>}
+                          onClick={() => { editing.setDefault?.(vr.index, ci, editor); finishEdit(); }}>DEFAULT</button>}
                       </div>
                     ) : <>
                       {editing?.isNow?.(vr.index, ci) ? <span className="grid-default">NOW()</span> :
@@ -920,6 +957,9 @@ export function DataGrid({
           <textarea className="json-cell-input" autoFocus spellCheck={false} aria-label={`Edit JSON ${columns[jsonEditor.c].name}`}
             aria-invalid={!!jsonError} aria-describedby={jsonError ? 'json-cell-error' : undefined}
             disabled={jsonEditor.isNull || !editing?.canEdit(jsonEditor.r, jsonEditor.c)} value={jsonEditor.text}
+            onFocus={(event) => {
+              if (jsonEditor.typed) event.currentTarget.setSelectionRange(jsonEditor.text.length, jsonEditor.text.length);
+            }}
             onChange={(event) => { setJsonEditor({ ...jsonEditor, text: event.target.value, isNull: false }); setJsonError(null); }} />
           {jsonError && <p id="json-cell-error" role="alert" className="json-cell-error">{jsonError}</p>}
         </Modal>

@@ -61,10 +61,9 @@ function createWindow(): void {
     mainWindow?.webContents.send('menu:command', 'close-window');
   });
 
-  // Handle Reconnect before the focused editor or Chromium can consume the key.
+  // Route app shortcuts before Chromium or the native Edit menu consumes them.
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (keybindingsSuspended || input.type !== 'keyDown') return;
-    const accelerator = effectiveAccelerator('reconnect', keybindings);
     const key = {
       key: input.key,
       code: input.code,
@@ -73,9 +72,15 @@ function createWindow(): void {
       altKey: input.alt,
       shiftKey: input.shift,
     };
-    if (!matchesAccelerator(key, accelerator, process.platform === 'darwin')) return;
+    const mac = process.platform === 'darwin';
+    const command = matchesAccelerator(key, effectiveAccelerator('grid-restore-saved', keybindings), mac) ? 'grid-restore-saved' :
+      matchesAccelerator(key, effectiveAccelerator('grid-undo-restore', keybindings), mac) ? 'grid-undo-restore' :
+      matchesAccelerator(key, effectiveAccelerator('editor-undo', keybindings), mac) ? 'undo' :
+      matchesAccelerator(key, effectiveAccelerator('editor-redo', keybindings), process.platform === 'darwin') ? 'redo' :
+      matchesAccelerator(key, effectiveAccelerator('reconnect', keybindings), process.platform === 'darwin') ? 'reconnect' : null;
+    if (!command) return;
     event.preventDefault();
-    if (!input.isAutoRepeat) mainWindow?.webContents.send('menu:command', 'reconnect');
+    if (!input.isAutoRepeat || command !== 'reconnect') mainWindow?.webContents.send('menu:command', command);
   });
 
   mainWindow.once('ready-to-show', () => mainWindow?.show());
@@ -148,7 +153,35 @@ function buildMenu(): void {
         item('close-all-tabs'),
       ],
     },
-    { role: 'editMenu' },
+    {
+      label: 'Edit',
+      submenu: [
+        {
+          label: 'Undo',
+          accelerator: keybindingsSuspended ? undefined : effectiveAccelerator('editor-undo', keybindings) ?? undefined,
+          click: send('undo'),
+        },
+        {
+          label: 'Redo',
+          accelerator: keybindingsSuspended ? undefined : effectiveAccelerator('editor-redo', keybindings) ?? undefined,
+          click: send('redo'),
+        },
+        { type: 'separator' },
+        item('grid-restore-saved'),
+        item('grid-undo-restore'),
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'pasteAndMatchStyle' },
+        { role: 'delete' },
+        { role: 'selectAll' },
+        ...(process.platform === 'darwin' ? [
+          { type: 'separator' as const },
+          { label: 'Speech', submenu: [{ role: 'startSpeaking' as const }, { role: 'stopSpeaking' as const }] },
+        ] : []),
+      ],
+    },
     {
       label: 'Query',
       submenu: [

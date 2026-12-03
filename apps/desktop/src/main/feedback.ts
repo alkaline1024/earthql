@@ -95,8 +95,8 @@ const errorMessages: Record<string, string> = {
 export async function submitFeedback(draft: FeedbackDraft): Promise<{ id: string }> {
   if (!draft || typeof draft.id !== 'string' || !ID_PATTERN.test(draft.id) || (draft.kind !== 'bug' && draft.kind !== 'suggestion') ||
       typeof draft.title !== 'string' || !draft.title.trim() || draft.title.length > FEEDBACK_MAX_TITLE ||
-      typeof draft.description !== 'string' || !draft.description.trim() || draft.description.length > FEEDBACK_MAX_DESCRIPTION) {
-    throw new Error('Select a feedback type and enter a title and description.');
+      (draft.description !== undefined && (typeof draft.description !== 'string' || draft.description.length > FEEDBACK_MAX_DESCRIPTION))) {
+    throw new Error('Select a feedback type and enter a title. Descriptions can be up to 4,000 characters.');
   }
   const { endpoint, hasKey, bundled } = feedbackSettings();
   const key = !bundled && hasKey ? readKey(endpoint) : null;
@@ -105,7 +105,7 @@ export async function submitFeedback(draft: FeedbackDraft): Promise<{ id: string
   const body = JSON.stringify({
     key: key ?? undefined,
     report: {
-      id: draft.id, kind: draft.kind, title: draft.title.trim(), description: draft.description.trim(),
+      id: draft.id, kind: draft.kind, title: draft.title.trim(), description: draft.description?.trim() ?? '',
       screenshot: screenshotBytes(draft.screenshot), appVersion: app.getVersion(), osVersion: process.getSystemVersion(),
     },
   });
