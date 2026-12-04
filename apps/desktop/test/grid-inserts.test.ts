@@ -1,3 +1,4 @@
+import { materialSymbolPaths } from '../src/renderer/src/material-symbol-paths';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -132,7 +133,8 @@ describe('staging new grid rows', () => {
     }));
     expect(html).toContain('aria-label="Open owners · id = 7"');
     expect(html).toMatch(/<button[^>]*class="grid-foreign-link"[^>]*tabindex="-1"/);
-    expect(html).toContain('d="M2 6h8m-3-3 3 3-3 3"');
+    expect(html).toContain(`class="classic-glyph" d="${materialSymbolPaths.arrowRight.sharp}"`);
+    expect(html).toContain(`class="modern-glyph" d="${materialSymbolPaths.arrowRight.rounded}"`);
   });
 
   it('stages persisted deletions, supersedes their edits, and only removes unsaved insert rows', () => {

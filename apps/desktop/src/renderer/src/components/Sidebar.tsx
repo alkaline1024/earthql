@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { isQueryAlertLevel, queryAlertLevel, QUERY_ALERT_OPTIONS } from '../../../shared/query-alerts';
 import { THEME_OPTIONS } from '../themes';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
@@ -15,7 +16,7 @@ import type { TableImportFormat } from '../../../shared/api';
 import { SaveIndicator } from './SaveIndicator';
 import { objectHasUnsavedChanges, objectIsSaving } from '../unsaved-changes';
 import { DriverIcon, EnvBadge, ErrorView, Modal, Spinner, categoryTitle } from './common';
-import { Kbd, useShortcuts } from './Shortcut';
+import { useShortcuts } from './Shortcut';
 import { effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
 
 import { QueryLibrary } from './QueryLibrary';
@@ -24,6 +25,7 @@ import { ContextMenuIcon, ContextMenuItem } from './ContextMenuItem';
 import { ObjectIcon } from './ObjectIcon';
 import { ObjectSearch } from './ObjectSearch';
 import { SchemaTools } from './SchemaTools';
+import { canGroupConnections, connectionBlocks, connectionDropIndicator, connectionDropZone, connectionTabGroup, type ConnectionDropZone } from '../connection-tab-groups';
 import { addTreeNodesToBookmarks, createFavoriteFolder, favoriteEntryKey, moveFavoriteEntries, moveFavoriteEntry, removeFavoriteFolder, selectFavoriteKeys, type FavoriteEntry, type FavoriteFolder, type TableFavorite } from '../table-favorites';
 
 function nodePathAsContainer(n: TreeNode): Partial<ObjectPath> {
@@ -37,17 +39,62 @@ export function treeNodeFullPath(node: TreeNode): string {
   return describePath(node.hasChildren ? nodePathAsContainer(node) : node.path);
 }
 
+interface ConnectionDropTarget {
+  id: string;
+  zone: ConnectionDropZone;
+  outsideGroup?: boolean;
+}
+
+type ConnectionDrag = { kind: 'connection'; ids: string[] } | { kind: 'group'; id: string };
+
+type ConnectionMenu = { x: number; y: number; trigger: HTMLElement; alignRight: boolean } & (
+  | { sessionId: string; details?: boolean; groupId?: never; selectedIds?: string[] }
+  | { groupId: string; sessionId?: never; details?: never }
+);
+
+function railDropTarget(event: DragEvent<HTMLElement>, kind: ConnectionDrag['kind']): ConnectionDropTarget | null {
+  if (kind === 'group' && event.target instanceof Element) {
+    const block = event.target.closest('.connection-switcher-group') ?? event.target.closest('[data-connection-id]');
+    const row = block instanceof HTMLElement && block.dataset.connectionId ? block : block?.querySelector<HTMLElement>('[data-connection-id]');
+    if (row?.dataset.connectionId && block) {
+      const { top, height } = block.getBoundingClientRect();
+      return { id: row.dataset.connectionId, zone: event.clientY < top + height / 2 ? 'before' : 'after' };
+    }
+  }
+  const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-connection-id]') : null;
+  if (button?.dataset.connectionId) {
+    const { top, height } = button.getBoundingClientRect();
+    return { id: button.dataset.connectionId, zone: connectionDropZone(top, height, event.clientY) };
+  }
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-connection-id]'));
+  const index = rows.findIndex((row) => row.getBoundingClientRect().top > event.clientY);
+  const next = rows[index];
+  const previous = index < 0 ? rows.at(-1) : rows[index - 1];
+  const id = (next ?? previous)?.dataset.connectionId;
+  if (!id) return null;
+  const insideGroup = !!next && next.parentElement === previous?.parentElement && next.parentElement?.classList.contains('connection-switcher-group');
+  return { id, zone: next ? 'before' : 'after', outsideGroup: !insideGroup };
+}
+
 export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }: { hidden?: boolean; onShow?: () => void; onCollapse?: () => void; titlebarControl?: ReactNode }) {
   const sidebarWidth = useApp((s) => s.sidebarWidth);
   const sc = useShortcuts();
   const section = useApp((s) => s.sidebarSection);
   const setSection = useApp((s) => s.setSidebarSection);
   const activeSql = useApp((s) => s.tabs.some((t) => t.id === s.activeTabId && t.kind === 'sql' && t.profileId === s.activeProfileId));
-  const { activeProfileId, connections, setActiveProfile, setScreen, newSqlTab, disconnect, connect } = useApp();
+  const { activeProfileId, connections, setActiveProfile, setScreen, newSqlTab, disconnect, connect, stopConnecting } = useApp();
   const connecting = useApp((s) => s.connecting);
   const profiles = useApp((s) => s.profiles);
+  const workspaceUnavailable = useApp((s) => s.workspaceUnavailable);
   const connectionOrder = useApp((s) => s.sidebarConnectionOrder);
   const moveConnection = useApp((s) => s.moveConnection);
+  const groupSelectedConnections = useApp((s) => s.groupSelectedConnections);
+  const workspaceRevision = useApp((s) => s.workspaceRevision);
+  const moveConnectionGroup = useApp((s) => s.moveConnectionGroup);
+  const tabConnectionGroups = useApp((s) => s.connectionTabGroups);
+  const separateConnection = useApp((s) => s.separateConnection);
+  const ungroupConnections = useApp((s) => s.ungroupConnections);
+  const addOtherOpenConnectionsToGroup = useApp((s) => s.addOtherOpenConnectionsToGroup);
   const conn = activeProfileId ? connections[activeProfileId] : undefined;
   const summary = profiles.find((p) => p.profile.id === conn?.profileId);
   const openConnections = orderedConnectionIds(connections, connectionOrder).flatMap((id) => {
@@ -55,10 +102,70 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
     const profile = profiles.find((p) => p.profile.id === connection.profileId)?.profile;
     return profile ? [{ id, profile, connection }] : [];
   });
-  const showSwitcher = openConnections.length > 1;
+  const openingIds = Object.keys(connecting).filter((id) => connecting[id] && !connections[id]);
+  const showSwitcher = openConnections.length > 1 || openingIds.length > 0;
+  const openById = new Map(openConnections.map((item) => [item.id, item]));
+  const blocks = connectionBlocks(openConnections.map(({ id }) => id), tabConnectionGroups);
   const connectionListRef = useRef<HTMLElement>(null);
-  const [draggingConnection, setDraggingConnection] = useState<string | null>(null);
-  const [connectionDrop, setConnectionDrop] = useState<{ id: string; after: boolean } | null>(null);
+  const [selectedConnections, setSelectedConnections] = useState<string[]>([]);
+  const selectionAnchor = useRef<string | null>(null);
+  const visibleOrder = blocks.flatMap(({ ids }) => ids);
+  const selection = visibleOrder.filter((id) => selectedConnections.includes(id));
+
+  useEffect(() => {
+    setSelectedConnections([]);
+    selectionAnchor.current = null;
+  }, [workspaceRevision]);
+  useEffect(() => {
+    setSelectedConnections((ids) => {
+      const visible = ids.filter((id) => Object.hasOwn(connections, id));
+      return ids.length === visible.length ? ids : visible;
+    });
+  }, [connections]);
+
+  function selectConnectionRow(id: string, toggle: boolean, range: boolean) {
+    if (range) {
+      const end = visibleOrder.indexOf(id);
+      if (end < 0) return;
+      const anchor = visibleOrder.indexOf(selectionAnchor.current ?? activeProfileId ?? id);
+      const start = anchor < 0 ? end : anchor;
+      const selectedRange = visibleOrder.slice(Math.min(start, end), Math.max(start, end) + 1);
+      if (selectionAnchor.current === null) selectionAnchor.current = visibleOrder[start];
+      setSelectedConnections(toggle ? [...new Set([...selection, ...selectedRange])] : selectedRange);
+      return;
+    }
+    selectionAnchor.current = id;
+    if (toggle) {
+      setSelectedConnections(selection.includes(id) ? selection.filter((item) => item !== id) : [...selection, id]);
+    } else {
+      setSelectedConnections([id]);
+      setActiveProfile(id);
+    }
+  }
+
+  function focusConnectionRow(id: string) {
+    requestAnimationFrame(() => connectionListRef.current?.querySelector<HTMLElement>(`[data-connection-id="${CSS.escape(id)}"]`)?.focus());
+  }
+
+  const [connectionDrag, setConnectionDrag] = useState<ConnectionDrag | null>(null);
+  const [connectionDrop, setConnectionDrop] = useState<ConnectionDropTarget | null>(null);
+  const targetBlock = connectionDrop ? blocks.find(({ ids }) => ids.includes(connectionDrop.id)) : undefined;
+  const groupDrop = connectionDrag?.kind === 'group' && !!targetBlock?.groupId && targetBlock.ids.length > 1;
+  const dropIndicator = connectionDrop && connectionDrag && !groupDrop
+    ? connectionDropIndicator(blocks, connectionDrag.kind === 'group' ? [] : connectionDrag.ids, connectionDrop.id, connectionDrop.zone) : null;
+
+  function startConnectionDrag(event: DragEvent, drag: ConnectionDrag) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(`application/x-earthql-${drag.kind}`, drag.kind === 'group' ? drag.id : JSON.stringify(drag.ids));
+    setConnectionMenu(null);
+    setConnectionDrag(drag);
+  }
+
+  function endConnectionDrag() {
+    setConnectionDrag(null);
+    setConnectionDrop(null);
+  }
+
   const [testingConnection, setTestingConnection] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const filterInput = useRef<HTMLInputElement>(null);
@@ -84,9 +191,14 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
   const [searchConnection, setSearchConnection] = useState<string | null>(null);
   const [schemaTool, setSchemaTool] = useState<string | null>(null);
   const [split, setSplit] = useState<{ sessionId: string; name?: string } | null>(null);
-  const [connectionMenu, setConnectionMenu] = useState<{ sessionId: string; x: number; y: number; trigger: HTMLElement; alignRight: boolean; details?: boolean } | null>(null);
+  const [connectionMenu, setConnectionMenu] = useState<ConnectionMenu | null>(null);
   const connectionMenuRef = useRef<HTMLDivElement>(null);
-  const menuConnection = connectionMenu ? connections[connectionMenu.sessionId] : undefined;
+  const menuConnection = connectionMenu?.sessionId ? connections[connectionMenu.sessionId] : undefined;
+  const menuSelection = connectionMenu?.sessionId ? connectionMenu.selectedIds?.filter((id) => connections[id]) ?? [] : [];
+  const reconnectableSelection = menuSelection.filter((id) => !connecting[id]);
+  const menuGroup = connectionMenu?.groupId ? tabConnectionGroups.find(({ id }) => id === connectionMenu.groupId) : undefined;
+  const addableSelection = menuGroup ? selection.filter((id) => !menuGroup.sessionIds.includes(id)) : [];
+  const menuTabGroup = connectionTabGroup(tabConnectionGroups, connectionMenu?.sessionId ?? null);
 
   const menuProfile = profiles.find(({ profile }) => profile.id === menuConnection?.profileId)?.profile;
   const theme = useApp((s) => s.theme);
@@ -99,7 +211,7 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
     const left = connectionMenu.alignRight ? connectionMenu.x - element.offsetWidth : connectionMenu.x;
     element.style.left = `${Math.max(8, Math.min(left, window.innerWidth - element.offsetWidth - 8))}px`;
     element.style.top = `${Math.max(8, Math.min(connectionMenu.y, window.innerHeight - element.offsetHeight - 8))}px`;
-    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    (element.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? element).focus();
   }, [connectionMenu]);
 
   useEffect(() => {
@@ -136,17 +248,49 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
     }
   }
 
-  function openConnectionMenu(event: MouseEvent<HTMLElement>, sessionId: string, details = false) {
+  function openConnectionMenu(event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, sessionId: string, details = false, fromRail = false) {
     event.preventDefault();
     const trigger = event.currentTarget;
     const bounds = trigger.getBoundingClientRect();
     const alignRight = event.type === 'click' && !details;
-    const anchored = details || alignRight || (event.clientX === 0 && event.clientY === 0);
+    const x = 'clientX' in event ? event.clientX : 0;
+    const y = 'clientY' in event ? event.clientY : 0;
+    const anchored = details || alignRight || (x === 0 && y === 0);
+    const selectedIds = fromRail && selection.includes(sessionId) && selection.length > 1 ? selection : undefined;
+    if (fromRail && !selectedIds) {
+      selectionAnchor.current = sessionId;
+      setSelectedConnections([sessionId]);
+    }
     setConnectionMenu((current) => {
-      if (anchored && current?.trigger === trigger) return null;
-      return { sessionId, trigger, alignRight, details, x: alignRight ? bounds.right : anchored ? bounds.left : event.clientX,
-        y: anchored ? bounds.bottom + 4 : event.clientY };
+      if ((alignRight || details) && current?.trigger === trigger) return null;
+      return { sessionId, trigger, alignRight, details, selectedIds, x: alignRight ? bounds.right : anchored ? bounds.left : x,
+        y: anchored ? bounds.bottom + 4 : y };
     });
+  }
+
+  function openGroupMenu(event: MouseEvent<HTMLButtonElement>, groupId: string) {
+    event.preventDefault();
+    const trigger = event.currentTarget;
+    const rect = trigger.getBoundingClientRect();
+    const anchored = event.type === 'click' || (event.clientX === 0 && event.clientY === 0);
+    setConnectionMenu((current) => anchored && current?.trigger === trigger ? null : {
+      groupId, trigger, alignRight: false,
+      x: anchored ? rect.left : event.clientX, y: anchored ? rect.bottom + 4 : event.clientY,
+    });
+  }
+
+  function navigateConnectionMenu(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Escape') event.preventDefault();
+      setConnectionMenu(null);
+      connectionMenu?.trigger.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      const index = buttons.findIndex((button) => button === document.activeElement);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      buttons[(index + step + buttons.length) % buttons.length]?.focus();
+    }
   }
 
   async function reconnectConnection(sessionId: string) {
@@ -183,69 +327,122 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
       <div className="sidebar-body">
         {showSwitcher && (
           <nav className="connection-switcher" aria-label="Open connections" ref={connectionListRef}
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+                event.preventDefault();
+                setSelectedConnections(visibleOrder);
+              } else if (event.key === 'Escape' && selection.length) {
+                event.preventDefault();
+                setSelectedConnections([]);
+                selectionAnchor.current = null;
+              }
+            }}
             onDragOver={(event) => {
-              if (!draggingConnection) return;
+              if (!connectionDrag) return;
               event.preventDefault();
-              event.dataTransfer.dropEffect = 'move';
               const list = connectionListRef.current;
               if (!list) return;
               const bounds = list.getBoundingClientRect();
-              if (event.clientY < bounds.top + 36) list.scrollTop -= 18;
-              else if (event.clientY > bounds.bottom - 36) list.scrollTop += 18;
+              if (event.clientY < bounds.top + 28) list.scrollTop -= 12;
+              else if (event.clientY > bounds.bottom - 28) list.scrollTop += 12;
+              const target = railDropTarget(event, connectionDrag.kind);
+              const valid = !!target && (connectionDrag.kind === 'group'
+                ? connectionTabGroup(tabConnectionGroups, target.id)?.id !== connectionDrag.id
+                : !connectionDrag.ids.includes(target.id) || connectionDrag.ids.length === 1 &&
+                  !!target.outsideGroup && !!connectionTabGroup(tabConnectionGroups, target.id));
+              event.dataTransfer.dropEffect = valid ? 'move' : 'none';
+              setConnectionDrop(valid ? target : null);
+            }}
+            onDragLeave={(event) => {
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setConnectionDrop(null);
+            }}
+            onDrop={(event) => {
+              if (!connectionDrag) return;
+              event.preventDefault();
+              const target = railDropTarget(event, connectionDrag.kind);
+              if (target && connectionDrag.kind === 'group') moveConnectionGroup(connectionDrag.id, target.id, target.zone === 'after');
+              else if (target && connectionDrag.kind === 'connection') moveConnection(connectionDrag.ids, target.id, target.zone, target.outsideGroup);
+              endConnectionDrag();
             }}>
-            {openConnections.map(({ id, profile, connection }) => {
-              const name = connectionName(id);
-              const lost = connection.status === 'lost';
-              return (
-                <button
-                  key={id}
-                  className={`connection-switcher-item${draggingConnection === id ? ' dragging' : ''}${connectionDrop?.id === id ? (connectionDrop.after ? ' drop-after' : ' drop-before') : ''}`}
-                  style={{ '--env': profile.env.color || 'var(--accent)' } as CSSProperties}
-                  type="button"
-                  draggable
-                  aria-label={name}
-                  aria-pressed={id === activeProfileId}
-                  aria-busy={!!connecting[id]}
-                  aria-haspopup="menu"
-                  title={`${lost ? `${name} (connection lost)` : name} — Drag to reorder connections`}
-                  onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = 'move';
-                    event.dataTransfer.setData('text/plain', id);
-                    setConnectionMenu(null);
-                    setDraggingConnection(id);
-                  }}
-                  onDragOver={(event) => {
-                    if (!draggingConnection) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                    const bounds = event.currentTarget.getBoundingClientRect();
-                    setConnectionDrop(draggingConnection === id ? null : { id, after: event.clientY > bounds.top + bounds.height / 2 });
-                  }}
-                  onDragLeave={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setConnectionDrop(null);
-                  }}
-                  onDrop={(event) => {
-                    if (!draggingConnection) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    const bounds = event.currentTarget.getBoundingClientRect();
-                    moveConnection(draggingConnection, id, event.clientY > bounds.top + bounds.height / 2);
-                    setDraggingConnection(null);
-                    setConnectionDrop(null);
-                  }}
-                  onDragEnd={() => {
-                    setDraggingConnection(null);
-                    setConnectionDrop(null);
-                  }}
-                  onClick={() => setActiveProfile(id)}
-                  onContextMenu={(event) => openConnectionMenu(event, id)}
-                >
-                  <span aria-hidden="true"><DriverIcon driver={profile.driver} size={22} /></span>
-                  <span className="connection-switcher-name">{connection.scope?.name ?? name}</span>
-                  {connection.scope && <span className="connection-switcher-source">{profile.name}</span>}
-                  {lost && <span className="connection-switcher-status">Connection lost</span>}
+            <span className="connection-multi-count muted small" role="status">
+              {selection.length > 1 ? `${selection.length} selected` : ''}
+            </span>
+            {openingIds.map((id) => {
+              const profileId = workspaceUnavailable.find(({ sessionId }) => sessionId === id)?.profileId ?? id;
+              const profile = profiles.find(({ profile }) => profile.id === profileId)?.profile;
+              const name = profile?.name ?? connectionName(id);
+              return <div className="connection-switcher-item connection-switcher-opening" key={id} aria-busy="true"
+                style={{ '--env': profile?.env.color || 'var(--accent)' } as CSSProperties}>
+                {profile && <span aria-hidden="true"><DriverIcon driver={profile.driver} size={22} /></span>}
+                <span className="connection-switcher-name" role="status" aria-label={`Connecting to ${name}`}
+                  title={`Connecting to ${name}`}>{name}</span>
+                <button type="button" className="btn icon ghost" aria-label={`Stop connecting to ${name}`}
+                  title="Stop connecting" onClick={() => void stopConnecting(id)}>
+                  <MaterialIcon name="stop" />
                 </button>
-              );
+              </div>;
+            })}
+            {blocks.map(({ groupId, ids }) => {
+              const rows = ids.map((id) => {
+                const { profile, connection } = openById.get(id)!;
+                const name = connectionName(id);
+                const lost = connection.status === 'lost';
+                const selected = selection.includes(id);
+                const dropClass = connectionDrop && dropIndicator === id ? ` drop-${connectionDrop.zone}` : '';
+                return (
+                  <button
+                    key={id}
+                    data-connection-id={id}
+                    className={`connection-switcher-item${selected ? ' multi-selected' : ''}${connectionDrag?.kind === 'connection' && connectionDrag.ids.includes(id) ? ' dragging' : ''}${dropClass}`}
+                    style={{ '--env': profile.env.color || 'var(--accent)' } as CSSProperties}
+                    type="button"
+                    draggable
+                    aria-label={name}
+                    aria-pressed={id === activeProfileId}
+                    aria-description={selected ? 'Selected for grouping' : undefined}
+                    aria-busy={!!connecting[id]}
+                    aria-haspopup="menu"
+                    title={`${lost ? `${name} (connection lost)` : name} — Drag to reorder connections. Use ⌘-click or ⇧-click to select several.`}
+                    onDragStart={(event) => {
+                      if (!selected) {
+                        setSelectedConnections([id]);
+                        selectionAnchor.current = id;
+                      }
+                      startConnectionDrag(event, { kind: 'connection', ids: selected ? selection : [id] });
+                    }}
+                    onDragEnd={endConnectionDrag}
+                    onClick={(event) => selectConnectionRow(id, event.metaKey || event.ctrlKey, event.shiftKey)}
+                    onKeyDown={(event) => {
+                      if (event.key === ' ') {
+                        event.preventDefault();
+                        if (!event.repeat) selectConnectionRow(id, true, event.shiftKey);
+                      } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                        openConnectionMenu(event, id, false, true);
+                      }
+                    }}
+                    onContextMenu={(event) => openConnectionMenu(event, id, false, true)}
+                  >
+                    <span aria-hidden="true"><DriverIcon driver={profile.driver} size={22} /></span>
+                    <span className="connection-switcher-name">{connection.scope?.name ?? name}</span>
+                    {connection.scope && <span className="connection-switcher-source">{profile.name}</span>}
+                    {lost && <span className="connection-switcher-status">Connection lost</span>}
+                  </button>
+                );
+              });
+              if (!groupId || ids.length < 2) return rows;
+              const dragging = connectionDrag?.kind === 'group' && connectionDrag.id === groupId;
+              const dropClass = groupDrop && targetBlock?.groupId === groupId && connectionDrop ? ` drop-${connectionDrop.zone}` : '';
+              return <div key={groupId} className={`connection-switcher-group${dragging ? ' dragging' : ''}${dropClass}`}
+                role="group" aria-label="Connections sharing tabs">
+                <button type="button" className="connection-group-drag-handle" draggable aria-label="Connection group actions"
+                  aria-haspopup="menu" aria-expanded={connectionMenu?.groupId === groupId}
+                  title="Drag to move the group. Right-click for group actions."
+                  onClick={(event) => openGroupMenu(event, groupId)} onContextMenu={(event) => openGroupMenu(event, groupId)}
+                  onDragStart={(event) => startConnectionDrag(event, { kind: 'group', id: groupId })} onDragEnd={endConnectionDrag}>
+                  <MaterialIcon name="drag" size={12} />
+                </button>
+                {rows}
+              </div>;
             })}
           </nav>
         )}
@@ -384,37 +581,75 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
           </div>
         </div>
       )}
-      {connectionMenu && !connectionMenu.details && menuConnection && (
-        <div className="conn-context-menu sidebar-connection-menu" ref={connectionMenuRef} role="menu" aria-label="Open connection actions" onKeyDown={(event) => {
-          if (event.key === 'Escape' || event.key === 'Tab') {
-            if (event.key === 'Escape') event.preventDefault();
+      {menuGroup && connectionMenu && (
+        <div className="conn-context-menu sidebar-connection-menu sidebar-connection-group-menu" ref={connectionMenuRef} role="menu"
+          aria-label="Connection group actions" onKeyDown={navigateConnectionMenu}>
+          <ContextMenuItem icon="removeGroup" label="Remove All from Group" onClick={() => {
+            const first = menuGroup.sessionIds.find((id) => openById.has(id));
             setConnectionMenu(null);
+            ungroupConnections(menuGroup.id);
+            if (first) focusConnectionRow(first);
+          }} />
+          {addableSelection.length > 0 && <ContextMenuItem icon="addGroup" label="Add Selected Connections to Group" onClick={() => {
+            const target = menuGroup.sessionIds.findLast((id) => openById.has(id));
             connectionMenu.trigger.focus();
-          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-            const index = buttons.findIndex((button) => button === document.activeElement);
-            const step = event.key === 'ArrowDown' ? 1 : -1;
-            buttons[(index + step + buttons.length) % buttons.length]?.focus();
-          }
-        }}>
-          <button type="button" role="menuitem" aria-keyshortcuts={sc.aria('new-sql-tab')} onClick={() => {
+            setConnectionMenu(null);
+            if (target) moveConnection(addableSelection, target, 'group');
+          }} />}
+          <ContextMenuItem icon="addGroup" label="Add All Other Open Connections"
+            disabled={!openConnections.some(({ id }) => !menuGroup.sessionIds.includes(id))} onClick={() => {
+              connectionMenu.trigger.focus();
+              setConnectionMenu(null);
+              addOtherOpenConnectionsToGroup(menuGroup.id);
+            }} />
+        </div>
+      )}
+      {connectionMenu?.sessionId && connectionMenu.selectedIds && menuConnection && (
+        <div className="conn-context-menu sidebar-connection-menu sidebar-connection-group-menu" ref={connectionMenuRef} role="menu"
+          aria-label="Selected connection actions" tabIndex={-1} onKeyDown={navigateConnectionMenu}>
+          <ContextMenuItem icon="addGroup" label="Group Selected Connections"
+            disabled={!canGroupConnections(tabConnectionGroups, connectionMenu.selectedIds)} onClick={() => {
+              if (connectionMenu.selectedIds) groupSelectedConnections(connectionMenu.selectedIds);
+              setConnectionMenu(null);
+              focusConnectionRow(connectionMenu.sessionId);
+            }} />
+          <div className="conn-menu-separator" role="separator" />
+          <ContextMenuItem icon="refresh" label={`Reconnect (${menuSelection.length})`}
+            disabled={!reconnectableSelection.length} onClick={() => {
+              for (const id of reconnectableSelection) void reconnectConnection(id);
+            }} />
+          <ContextMenuItem icon="disconnect" label={`Close Connection (${menuSelection.length})`} destructive
+            disabled={!menuSelection.length || reconnectableSelection.length !== menuSelection.length} onClick={() => {
+              setConnectionMenu(null);
+              void disconnect(menuSelection);
+            }} />
+        </div>
+      )}
+      {connectionMenu?.sessionId && !connectionMenu.details && !connectionMenu.selectedIds && menuConnection && (
+        <div className="conn-context-menu sidebar-connection-menu sidebar-connection-group-menu" ref={connectionMenuRef} role="menu"
+          aria-label="Open connection actions" onKeyDown={navigateConnectionMenu}>
+          <ContextMenuItem icon="sql" label="New SQL Query" shortcut="new-sql-tab" onClick={() => {
             setConnectionMenu(null);
             newSqlTab(connectionMenu.sessionId);
-          }}><span>New SQL Query</span><Kbd id="new-sql-tab" /></button>
-          <button type="button" role="menuitem" disabled={menuConnection.status !== 'connected'} onClick={() => {
+          }} />
+          {menuTabGroup && <ContextMenuItem icon="removeGroup" label="Separate from Group" onClick={() => {
+            separateConnection(connectionMenu.sessionId);
+            setConnectionMenu(null);
+          }} />}
+          <ContextMenuItem icon="connection" label="Open Separate Connection…" disabled={menuConnection.status !== 'connected'} onClick={() => {
             setSplit({ sessionId: connectionMenu.sessionId });
             setConnectionMenu(null);
-          }}>Open Separate Connection…</button>
-          <button type="button" role="menuitem" disabled={menuConnection.status !== 'connected'} onClick={() => {
-            setSchemaTool(connectionMenu.sessionId); setConnectionMenu(null);
-          }}>ER Diagram…</button>
-          <button type="button" role="menuitem" disabled={!!connecting[connectionMenu.sessionId]}
-            onClick={() => void reconnectConnection(connectionMenu.sessionId)}>Reconnect</button>
-          <button type="button" role="menuitem" onClick={() => {
+          }} />
+          <ContextMenuItem icon="diagram" label="ER Diagram…" disabled={menuConnection.status !== 'connected'} onClick={() => {
+            setSchemaTool(connectionMenu.sessionId);
+            setConnectionMenu(null);
+          }} />
+          <ContextMenuItem icon="refresh" label="Reconnect" disabled={!!connecting[connectionMenu.sessionId]}
+            onClick={() => void reconnectConnection(connectionMenu.sessionId)} />
+          <ContextMenuItem icon="disconnect" label="Close Connection" destructive disabled={!!connecting[connectionMenu.sessionId]} onClick={() => {
             setConnectionMenu(null);
             void disconnect(connectionMenu.sessionId);
-          }}>Close Connection</button>
+          }} />
         </div>
       )}
       {split && <SplitConnectionDialog sessionId={split.sessionId} initialName={split.name} onClose={() => setSplit(null)} />}
@@ -1241,8 +1476,7 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
         <span className="ico"><ObjectIcon kind={node.kind} /></span>
         <span className="name">{node.name}</span>
         {isPinned && <span className="pin-ico" role="img" aria-label="Pinned" title="Pinned to top">
-          <span className="classic-glyph" aria-hidden="true">📌</span>
-          <span className="modern-glyph"><ContextMenuIcon name="pin" /></span>
+          <ContextMenuIcon name="pin" />
         </span>}
         {detail && <span className="detail">{detail}</span>}
         {(saving || unsaved) && <SaveIndicator saving={saving} />}

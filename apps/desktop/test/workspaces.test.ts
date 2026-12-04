@@ -37,6 +37,43 @@ afterEach(() => {
 });
 
 describe('workspace sessions', () => {
+
+  it('closes the selected sessions and keeps any session whose close failed', async () => {
+    for (const id of ['mysql', 'postgres', 'mssql', 'databricks']) await useApp.getState().connect(id);
+    invoke.mockClear();
+    invoke.mockImplementation(async (_channel, id) => id === 'mssql'
+      ? { ok: false, error: { category: 'unknown', message: 'Could not close SQL Server' } }
+      : { ok: true });
+
+    await useApp.getState().disconnect(['mysql', 'postgres', 'mssql']);
+
+    expect(invoke.mock.calls).toEqual([
+      ['connection:close', 'mysql'],
+      ['connection:close', 'postgres'],
+      ['connection:close', 'mssql'],
+    ]);
+    expect(Object.keys(useApp.getState().connections)).toEqual(['mssql', 'databricks']);
+    expect(useApp.getState().toasts).toContainEqual(expect.objectContaining({ kind: 'error', text: 'Could not close SQL Server' }));
+  });
+
+
+  it('shows the workspace while Connect is pending and clears the loading state when it opens', async () => {
+    const pending = Promise.withResolvers<{ ok: true; value: Partial<OpenConnection> }>();
+    invoke.mockReturnValueOnce(pending.promise);
+    useApp.getState().setScreen('connections');
+
+    const opening = useApp.getState().connect('first');
+    expect(useApp.getState()).toMatchObject({ screen: 'workspace', connecting: { first: true } });
+    expect(useApp.getState().connections.first).toBeUndefined();
+
+    pending.resolve({ ok: true, value: { sessionId: 'first', profileId: 'first', defaultContext: {} } });
+    expect(await opening).toBe(true);
+    expect(useApp.getState()).toMatchObject({
+      screen: 'workspace', activeProfileId: 'first', connecting: { first: false },
+      connections: { first: { status: 'connected' } },
+    });
+  });
+
   it('switches each connection’s active tab and split layout independently', async () => {
     await useApp.getState().connect('first');
     const a = useApp.getState().newSqlTab('first', 'select 1');
@@ -56,6 +93,161 @@ describe('workspace sessions', () => {
     expect(useApp.getState().activeTabId).toBe(c);
     useApp.getState().reopenClosedTab();
     expect(tabsForConnection(useApp.getState()).map(({ id }) => id)).toEqual([c]);
+  });
+
+  it('shares tabs and split panes only inside a connection group', async () => {
+    await useApp.getState().connect('first');
+    const first = useApp.getState().newSqlTab('first', 'select 1');
+    await useApp.getState().connect('second');
+    const second = useApp.getState().newSqlTab('second', 'select 2');
+    await useApp.getState().connect('independent');
+    const independent = useApp.getState().newSqlTab('independent', 'select 3');
+
+    useApp.getState().moveConnection('second', 'first', 'group');
+    expect(tabsForConnection(useApp.getState()).map(({ id }) => id)).toEqual([independent]);
+    useApp.getState().setActiveProfile('first');
+    expect(tabsForConnection(useApp.getState()).map(({ id, profileId }) => [id, profileId]))
+      .toEqual([[first, 'first'], [second, 'second']]);
+    useApp.getState().openSplit(second, 'right');
+    useApp.getState().setActiveProfile('first');
+    expect(useApp.getState()).toMatchObject({ activeProfileId: 'first', activeTabId: second, splitPane: { mainTabId: first, tabId: second } });
+
+    useApp.getState().setActiveProfile('independent');
+    expect(useApp.getState()).toMatchObject({ activeTabId: independent, splitPane: null });
+    useApp.getState().setActiveProfile('first');
+    expect(useApp.getState()).toMatchObject({ activeTabId: second, splitPane: { tabId: second } });
+
+    useApp.getState().separateConnection('second');
+    expect(tabsForConnection(useApp.getState()).map(({ id }) => id)).toEqual([first]);
+    expect(useApp.getState()).toMatchObject({ activeTabId: first, splitPane: null, connectionTabGroups: [] });
+    useApp.getState().setActiveProfile('second');
+    expect(useApp.getState().activeTabId).toBe(second);
+    expect(useApp.getState().tabs).toHaveLength(3);
+  });
+
+  it('reopens a closed grouped tab and keeps its original connection', async () => {
+    await useApp.getState().connect('first');
+    const first = useApp.getState().newSqlTab('first', 'select 1');
+    await useApp.getState().connect('second');
+    const second = useApp.getState().newSqlTab('second', 'select 2');
+    useApp.getState().moveConnection('second', 'first', 'group');
+    await useApp.getState().closeTabs([second]);
+    expect(useApp.getState().activeTabId).toBe(first);
+    useApp.getState().reopenClosedTab();
+    expect(tabsForConnection(useApp.getState()).at(-1)).toMatchObject({ profileId: 'second', initialSql: 'select 2' });
+    await useApp.getState().disconnect('second');
+    expect(useApp.getState()).toMatchObject({ activeProfileId: 'first', activeTabId: first });
+    expect(useApp.getState().connectionTabGroups[0].sessionIds).toEqual(['first', 'second']);
+  });
+
+  it('persists group membership and order with its own workspace', async () => {
+    await useApp.getState().newWorkspace('Analytics');
+    await useApp.getState().connect('first');
+    const first = useApp.getState().newSqlTab('first', 'select 1');
+    await useApp.getState().connect('second');
+    const second = useApp.getState().newSqlTab('second', 'select 2');
+    useApp.getState().moveConnection('second', 'first', 'group');
+    const id = useApp.getState().connectionTabGroups[0].id;
+    useApp.getState().moveConnection('second', 'first', 'before');
+    useApp.getState().openSplit(second, 'down');
+    await useApp.getState().newWorkspace('Operations');
+    expect(useApp.getState().connectionTabGroups).toEqual([]);
+    vi.clearAllTimers();
+    vi.resetModules();
+    ({ useApp, tabsForConnection } = await import('../src/renderer/src/store'));
+
+    const analytics = loadWorkspaces().saved.find(({ name }) => name === 'Analytics')!;
+    await useApp.getState().openWorkspace(analytics);
+    expect(useApp.getState()).toMatchObject({
+      connectionTabGroups: [{ id, sessionIds: ['second', 'first'] }],
+      splitPane: { tabId: second, mainTabId: first, side: 'down' },
+    });
+    expect(useApp.getState().sidebarConnectionOrder).toEqual(['second', 'first']);
+    useApp.getState().separateConnection('second');
+    expect(useApp.getState().connectionTabGroups).toEqual([]);
+    expect(tabsForConnection(useApp.getState()).map(({ id }) => id)).toEqual([second]);
+    expect(useApp.getState().tabs.map(({ id }) => id)).toEqual([first, second]);
+  });
+
+  it('moves a group as a unit without changing its tabs or active selection', async () => {
+    await useApp.getState().connect('first');
+    const first = useApp.getState().newSqlTab('first', 'select 1');
+    await useApp.getState().connect('second');
+    const second = useApp.getState().newSqlTab('second', 'select 2');
+    await useApp.getState().connect('third');
+    useApp.getState().moveConnection('second', 'first', 'group');
+    useApp.getState().activateTab(first);
+    const { connectionTabGroups, connections } = useApp.getState();
+
+    useApp.getState().moveConnectionGroup(connectionTabGroups[0].id, 'third', true);
+    expect(useApp.getState()).toMatchObject({ sidebarConnectionOrder: ['third', 'first', 'second'], activeTabId: first });
+    expect(useApp.getState().connectionTabGroups).toBe(connectionTabGroups);
+    expect(useApp.getState().connections).toBe(connections);
+    expect(tabsForConnection(useApp.getState()).map(({ id }) => id)).toEqual([first, second]);
+    useApp.getState().flushWorkspace();
+    expect(loadWorkspaces().last?.session.sidebarConnectionOrder).toEqual(['third', 'first', 'second']);
+  });
+
+  it('adds all other open connections to a selected group and can ungroup all without closing tabs', async () => {
+    const ids = ['first', 'second', 'third', 'fourth', 'fifth'];
+    for (const id of ids) {
+      await useApp.getState().connect(id);
+      useApp.getState().newSqlTab(id, 'select 1');
+    }
+    useApp.getState().moveConnection('second', 'first', 'group');
+    useApp.getState().moveConnection('fourth', 'third', 'group');
+    const { id } = useApp.getState().connectionTabGroups[0];
+    const { activeTabId, connections, tabs } = useApp.getState();
+    useApp.getState().addOtherOpenConnectionsToGroup(id);
+    expect(useApp.getState().connectionTabGroups).toEqual([{ id, sessionIds: ids }]);
+    expect(tabsForConnection(useApp.getState())).toEqual(tabs);
+    expect(useApp.getState().activeTabId).toBe(activeTabId);
+
+    useApp.getState().ungroupConnections(id);
+    expect(useApp.getState().connectionTabGroups).toEqual([]);
+    expect(useApp.getState().sidebarConnectionOrder).toEqual(ids);
+    expect(useApp.getState().tabs).toBe(tabs);
+    expect(useApp.getState().connections).toBe(connections);
+    expect(tabsForConnection(useApp.getState()).map(({ profileId }) => profileId)).toEqual(['fifth']);
+    expect(useApp.getState().activeTabId).toBe(activeTabId);
+    useApp.getState().flushWorkspace();
+    expect(loadWorkspaces().last?.session.connectionTabGroups).toEqual([]);
+  });
+
+  it('groups selected tabs and can drag several connections into an existing group in one move', async () => {
+    const ids = ['first', 'second', 'third', 'fourth', 'fifth'];
+    for (const id of ids) {
+      await useApp.getState().connect(id);
+      useApp.getState().newSqlTab(id, `select '${id}'`);
+    }
+    const { tabs, activeTabId } = useApp.getState();
+    useApp.getState().groupSelectedConnections(['third', 'first']);
+    const [{ id: group }] = useApp.getState().connectionTabGroups;
+    expect(useApp.getState().connectionTabGroups[0].sessionIds).toEqual(['first', 'third']);
+    expect(useApp.getState().activeTabId).toBe(activeTabId);
+
+    useApp.getState().moveConnection(['fourth', 'second'], 'third', 'group');
+    expect(useApp.getState().connectionTabGroups).toEqual([{ id: group, sessionIds: ['first', 'third', 'second', 'fourth'] }]);
+    expect(useApp.getState().activeTabId).toBe(activeTabId);
+    useApp.getState().setActiveProfile('first');
+    expect(tabsForConnection(useApp.getState()).map(({ profileId }) => profileId)).toEqual(['first', 'second', 'third', 'fourth']);
+    expect(useApp.getState().tabs).toBe(tabs);
+  });
+
+  it('preserves unavailable tabs in a group and shows them after reconnecting', async () => {
+    const target = { id: null, session: {
+      ...EMPTY_WORKSPACE,
+      connections: [{ sessionId: 'second', profileId: 'second' }, { sessionId: 'first', profileId: 'first' }],
+      activeProfileId: 'first',
+      connectionTabGroups: [{ id: 'reports', sessionIds: ['first', 'second'] }],
+      tabs: ['first', 'second'].map((id) => ({ id, kind: 'sql' as const, profileId: id, title: id, initialSql: '', context: {} })),
+    } };
+    invoke.mockResolvedValueOnce({ ok: false, error: { category: 'network', message: 'Timed out' } });
+    await useApp.getState().openWorkspace(target);
+    expect(tabsForConnection(useApp.getState()).map(({ id }) => id)).toEqual(['first']);
+    expect(useApp.getState().tabs.map(({ id }) => id)).toEqual(['first', 'second']);
+    expect(await useApp.getState().connect('second')).toBe(true);
+    expect(tabsForConnection(useApp.getState()).map(({ id }) => id)).toEqual(['first', 'second']);
   });
 
   it('keeps named workspaces separate even when they use the same profile', async () => {

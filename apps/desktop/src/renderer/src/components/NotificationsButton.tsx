@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { Spinner } from './common';
@@ -35,9 +36,7 @@ export function NotificationsButton() {
           if (!open) markRead();
           setOpen(!open);
         }}>
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 11h10l-1.5-2V6a3.5 3.5 0 1 0-7 0v3zM6.5 13a1.6 1.6 0 0 0 3 0" />
-        </svg>
+        <MaterialIcon name="notifications" size={14} />
         {active > 0 && <Spinner />}
         Notifications {unread > 0 && <span className="notification-count" aria-label={`${unread} unread`}>{unread}</span>}
       </button>

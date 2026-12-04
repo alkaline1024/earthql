@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   DRIVER_LABELS,
@@ -16,6 +17,7 @@ import { api, errorInfo, onMenuCommand, uid } from '../api';
 import { isQueryAlertLevel, queryAlertLevel, QUERY_ALERT_OPTIONS } from '../../../shared/query-alerts';
 import { ENV_PRESETS } from '../../../shared/environments';
 import { useApp } from '../store';
+import { ContextMenuIcon, ContextMenuItem } from './ContextMenuItem';
 import { ContextSubmenu as ConnectionMenuBranch } from './ContextSubmenu';
 import { assignConnectionGroup, parseConnectionGroups, type ConnectionGroup } from '../connection-groups';
 import { DRIVER_META, DriverIcon, EnvBadge, ErrorView, Modal, Spinner, formatDuration } from './common';
@@ -121,6 +123,9 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
   const connectingProfiles = new Set(Object.entries(connecting).flatMap(([id, busy]) => busy ? [connections[id]?.profileId ?? id] : []));
   const [selectedId, setSelectedId] = useState<string | null>(initialProfileId ?? null);
   const [selectedIds, setSelectedIds] = useState<string[]>(initialProfileId ? [initialProfileId] : []);
+  const connectableIds = selectedIds.filter((id) =>
+    !connectingProfiles.has(id) && (selectedIds.length === 1 || !connectedProfiles.has(id))
+  );
   const anchor = useRef<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -472,41 +477,44 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
             }
           }}>
           {menu.groupId && <>
-            <button role="menuitem" onClick={() => { const group = groups.find((item) => item.id === menu.groupId); if (group) editGroup(group); }}>Rename group…</button>
-            <button role="menuitem" onClick={() => { saveGroups(groups.filter((item) => item.id !== menu.groupId)); setMenu(null); }}>Remove group (keep connections)</button>
+            <ContextMenuItem icon="edit" label="Rename group…" onClick={() => { const group = groups.find((item) => item.id === menu.groupId); if (group) editGroup(group); }} />
+            <ContextMenuItem icon="removeGroup" label="Remove group (keep connections)" onClick={() => { saveGroups(groups.filter((item) => item.id !== menu.groupId)); setMenu(null); }} />
             <div className="conn-menu-separator" role="separator" />
           </>}
-          <ConnectionMenuBranch label="New">
-            <button role="menuitem" onClick={() => { const groupId = menu.groupId; setMenu(null); startNew(groupId ?? null); }}>Connection</button>
-            <button role="menuitem" onClick={() => editGroup()}>Group</button>
+          <ConnectionMenuBranch label="New" icon={<ContextMenuIcon name="create" />} fitContent>
+            <ContextMenuItem icon="connection" label="Connection" onClick={() => { const groupId = menu.groupId; setMenu(null); startNew(groupId ?? null); }} />
+            <ContextMenuItem icon="groups" label="Group" onClick={() => editGroup()} />
           </ConnectionMenuBranch>
-          <ConnectionMenuBranch label="Import Connections">
-            <button role="menuitem" onClick={() => { setMenu(null); setTransfer('import'); }}>From File…</button>
+          <ConnectionMenuBranch label="Import Connections" icon={<ContextMenuIcon name="import" />} fitContent>
+            <ContextMenuItem icon="file" label="From File…" onClick={() => { setMenu(null); setTransfer('import'); }} />
           </ConnectionMenuBranch>
-          <ConnectionMenuBranch label="Export Connections">
-            <button role="menuitem" disabled={!exportable} onClick={() => beginExport(null)}>All Connections</button>
-            <button role="menuitem" disabled={!profiles.some(({ profile }) => selectedIds.includes(profile.id) && profile.driver !== 'databricks')} onClick={() => beginExport([...selectedIds])}>Selected ({selectedIds.length})</button>
+          <ConnectionMenuBranch label="Export Connections" icon={<ContextMenuIcon name="export" />} fitContent>
+            <ContextMenuItem icon="export" label="All Connections" disabled={!exportable} onClick={() => beginExport(null)} />
+            <ContextMenuItem icon="export" label={`Selected (${selectedIds.length})`} disabled={!profiles.some(({ profile }) => selectedIds.includes(profile.id) && profile.driver !== 'databricks')} onClick={() => beginExport([...selectedIds])} />
           </ConnectionMenuBranch>
           <div className="conn-menu-separator" role="separator" />
-          <button role="menuitem" disabled={selectedIds.length !== 1} onClick={() => { setMenu(null); if (selectedIds[0]) void connect(selectedIds[0]); }}>Connect</button>
-          <button role="menuitem" disabled={!selectedIds.some((id) => connectedProfiles.has(id))} onClick={() => {
+          <ContextMenuItem icon="connection" label={selectedIds.length > 1 ? `Connects (${selectedIds.length})` : 'Connect'} disabled={!connectableIds.length} onClick={() => {
+            setMenu(null);
+            for (const id of connectableIds) void connect(id);
+          }} />
+          <ContextMenuItem icon="disconnect" label={selectedIds.length > 1 ? `Disconnect (${selectedIds.length})` : 'Disconnect'} disabled={!selectedIds.some((id) => connectedProfiles.has(id))} onClick={() => {
             setMenu(null);
             void (async () => { try { for (const id of selectedIds) if (connectedProfiles.has(id)) await disconnectProfile(id); } catch (e) { toast('error', errorInfo(e).message); } })();
-          }}>Disconnect{selectedIds.length > 1 ? ` (${selectedIds.length})` : ''}</button>
-          <button role="menuitem" disabled={selectedIds.length !== 1} onClick={() => {
+          }} />
+          <ContextMenuItem icon="copy" label="Duplicate…" disabled={selectedIds.length !== 1} onClick={() => {
             setMenu(null);
             const original = profiles.find(({ profile }) => profile.id === selectedIds[0]);
             if (original) { setDraft({ ...original.profile, id: uid(), name: `${original.profile.name} copy` }); setIsNew(true); }
-          }}>Duplicate…</button>
-          <ConnectionMenuBranch label="Move to Group" disabled={!selectedIds.length}>
-            <button role="menuitem" onClick={() => { moveToGroup(selectedIds, null); setMenu(null); }}>Ungrouped</button>
-            {groups.map((group) => <button key={group.id} role="menuitem" onClick={() => { moveToGroup(selectedIds, group.id); setMenu(null); }}>{group.name}</button>)}
+          }} />
+          <ConnectionMenuBranch label="Move to Group" icon={<ContextMenuIcon name="groups" />} fitContent disabled={!selectedIds.length}>
+            <ContextMenuItem icon="removeGroup" label="Ungrouped" onClick={() => { moveToGroup(selectedIds, null); setMenu(null); }} />
+            {groups.map((group) => <ContextMenuItem key={group.id} icon="groups" label={group.name} onClick={() => { moveToGroup(selectedIds, group.id); setMenu(null); }} />)}
             <div className="conn-menu-separator" role="separator" />
-            <button role="menuitem" onClick={() => editGroup()}>New Group…</button>
+            <ContextMenuItem icon="addGroup" label="New Group…" onClick={() => editGroup()} />
           </ConnectionMenuBranch>
           <div className="conn-menu-separator" role="separator" />
-          <button role="menuitem" onClick={() => { setMenu(null); setSelectedIds(profiles.map(({ profile }) => profile.id)); listRef.current?.focus(); }}>Select all</button>
-          <button role="menuitem" disabled={!selectedIds.length} className="destructive" onClick={() => { setMenu(null); setDeleteIds([...selectedIds]); }}>Delete{selectedIds.length > 1 ? ` ${selectedIds.length} connections` : ' connection'}…</button>
+          <ContextMenuItem icon="default" label="Select all" onClick={() => { setMenu(null); setSelectedIds(profiles.map(({ profile }) => profile.id)); listRef.current?.focus(); }} />
+          <ContextMenuItem icon="delete" label={`Delete${selectedIds.length > 1 ? ` ${selectedIds.length} connections` : ' connection'}…`} disabled={!selectedIds.length} destructive onClick={() => { setMenu(null); setDeleteIds([...selectedIds]); }} />
         </div>, document.body)}
       {quickStartOpen && !deferQuickStart && <Modal narrow title="Quick Start" onClose={dismissQuickStart} footer={
         <button type="button" className="btn small" onClick={dismissQuickStart}>Skip</button>
@@ -890,9 +898,7 @@ function ProfileEditor({
                 </button>
                 {connecting && onStopConnect && <button type="button" className="btn icon ghost"
                   aria-label="Stop connecting" title="Stop connecting" onClick={onStopConnect}>
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                    <rect x="4" y="4" width="8" height="8" rx="1" />
-                  </svg>
+                  <MaterialIcon name="stop" />
                 </button>}
               </>
             )}

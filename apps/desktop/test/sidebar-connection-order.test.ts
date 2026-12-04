@@ -46,9 +46,9 @@ afterEach(() => {
 describe('sidebar connection ordering', () => {
   it('moves before and after a target without changing active connections or drafts', () => {
     const original = useApp.getState();
-    useApp.getState().moveConnection('c', 'a', false);
+    useApp.getState().moveConnection('c', 'a', 'before');
     expect(orderedConnectionIds(original.connections, useApp.getState().sidebarConnectionOrder)).toEqual(['c', 'a', 'b']);
-    useApp.getState().moveConnection('c', 'b', true);
+    useApp.getState().moveConnection('c', 'b', 'after');
     expect(useApp.getState().sidebarConnectionOrder).toEqual(['a', 'b', 'c']);
     expect(useApp.getState().connections).toBe(original.connections);
     expect(useApp.getState().activeProfileId).toBe('b');
@@ -64,7 +64,7 @@ describe('sidebar connection ordering', () => {
         separate2: { ...connection('separate2', 'a'), scope: { kind: 'database', name: 'demo' } },
       },
     });
-    useApp.getState().moveConnection('separate2', 'a', false);
+    useApp.getState().moveConnection('separate2', 'a', 'before');
     expect(useApp.getState().sidebarConnectionOrder).toEqual(['separate2', 'a', 'separate1']);
   });
 
@@ -78,14 +78,14 @@ describe('sidebar connection ordering', () => {
   });
 
   it('ignores cancelled or stale drops and reports persistence failures', () => {
-    useApp.getState().moveConnection('a', 'a', true);
-    useApp.getState().moveConnection('missing', 'a', false);
-    useApp.getState().moveConnection('a', 'missing', false);
-    useApp.getState().moveConnection('constructor', 'a', false);
+    useApp.getState().moveConnection('a', 'a', 'after');
+    useApp.getState().moveConnection('missing', 'a', 'before');
+    useApp.getState().moveConnection('a', 'missing', 'before');
+    useApp.getState().moveConnection('constructor', 'a', 'before');
     expect(setItem).not.toHaveBeenCalled();
     expect(useApp.getState().sidebarConnectionOrder).toEqual([]);
     setItem.mockImplementationOnce(() => { throw new Error('Storage unavailable'); });
-    useApp.getState().moveConnection('c', 'a', false);
+    useApp.getState().moveConnection('c', 'a', 'before');
     expect(useApp.getState().sidebarConnectionOrder).toEqual(['c', 'a', 'b']);
     expect(useApp.getState().toasts.at(-1)?.text).toBe('Sidebar connection order could not be saved.');
   });
@@ -95,7 +95,7 @@ describe('sidebar connection ordering', () => {
       profiles, connections: { a: connection('a'), c: connection('c') },
       sidebarConnectionOrder: ['old-temporary', 'a', 'b', 'c'],
     });
-    useApp.getState().moveConnection('c', 'a', false);
+    useApp.getState().moveConnection('c', 'a', 'before');
     expect(useApp.getState().sidebarConnectionOrder).toEqual(['c', 'a', 'b']);
     expect(orderedConnectionIds({ a: connection('a'), c: connection('c'), b: connection('b') }, useApp.getState().sidebarConnectionOrder))
       .toEqual(['c', 'a', 'b']);

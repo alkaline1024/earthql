@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useApp } from '../store';
 import { DEFAULT_WORKSPACE_NAME, type SavedWorkspace } from '../workspaces';
@@ -198,9 +199,7 @@ export function WorkspacesMenu() {
                 aria-haspopup="menu" aria-expanded={showActions} aria-controls={showActions ? 'workspace-actions-menu' : undefined}
                 onClick={(event) => setActions(showActions ? null : { workspace, anchor: event.currentTarget })}>
                 {id === workspaceId && <ContextMenuIcon name="default" />}
-                <svg className="workspace-kebab" aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
-                  <circle cx="3" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="13" cy="8" r="1.2" />
-                </svg>
+                <MaterialIcon name="more" size={16} className="workspace-kebab" />
               </button>
             </div>;
           })}

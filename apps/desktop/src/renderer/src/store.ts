@@ -11,6 +11,7 @@ import {
   EMPTY_CONNECTION_TABS, EMPTY_WORKSPACE, loadWorkspaces, startupWorkspace, writeWorkspaces,
   type ConnectionTabs, type LastWorkspace, type WorkspaceConnection, type WorkspaceLibrary, type WorkspaceSession, type WorkspaceStartup,
 } from './workspaces';
+import { addConnectionsToGroup, connectionBlocks, connectionTabGroup, groupConnectionsInLayout, moveConnectionBlock, moveConnectionInLayout, separateConnections, type ConnectionDropZone, type ConnectionTabGroup } from './connection-tab-groups';
 import { parseTableFavorites, updateTableFavorites, type FavoriteEntry } from './table-favorites';
 
 export interface LiveConnection extends OpenConnection {
@@ -100,6 +101,7 @@ interface AppState {
   workspaceUnavailable: WorkspaceConnection[];
   workspaceOperations: Record<string, true>;
   connectionTabs: Record<string, ConnectionTabs>;
+  connectionTabGroups: ConnectionTabGroup[];
   startWorkspace(): Promise<void>;
   openWorkspace(target: LastWorkspace): Promise<boolean>;
   newWorkspace(name: string): Promise<boolean>;
@@ -126,7 +128,12 @@ interface AppState {
   profiles: ProfileSummary[];
   connections: Record<string, LiveConnection>;
   sidebarConnectionOrder: string[];
-  moveConnection(sourceId: string, targetId: string, after: boolean): void;
+  moveConnection(sourceIds: string | string[], targetId: string, zone: ConnectionDropZone, outsideGroup?: boolean): void;
+  groupSelectedConnections(sessionIds: string[]): void;
+  moveConnectionGroup(groupId: string, targetId: string, after: boolean): void;
+  separateConnection(id: string): void;
+  ungroupConnections(groupId: string): void;
+  addOtherOpenConnectionsToGroup(groupId: string): void;
   tableGroups: TableGroup[];
   saveTableGroups(groups: TableGroup[]): boolean;
   connecting: Record<string, boolean>;
@@ -205,7 +212,7 @@ interface AppState {
   connect(profileId: string): Promise<boolean>;
   stopConnecting(sessionId: string): Promise<void>;
   openSeparate(sessionId: string, name: string): Promise<void>;
-  disconnect(sessionId: string): Promise<void>;
+  disconnect(session: string | string[]): Promise<void>;
   disconnectProfile(profileId: string): Promise<boolean>;
   markLost(profileId: string): void;
   editProfileId?: string;
@@ -339,6 +346,21 @@ function loadBookmarksExpanded(): Record<string, boolean> {
   }
 }
 
+function sidebarOrderForMove(state: AppState): string[] {
+  const openIds = Object.keys(state.connections);
+  const retained = new Set([...openIds, ...state.profiles.map(({ profile }) => profile.id),
+    ...state.workspaceUnavailable.map(({ sessionId }) => sessionId)]);
+  return [...new Set([...state.sidebarConnectionOrder.filter((id) => retained.has(id)), ...openIds])];
+}
+
+function saveSidebarConnectionOrder(state: AppState, order: string[]) {
+  try {
+    localStorage.setItem('earthql.sidebarConnectionOrder', JSON.stringify(order));
+  } catch {
+    state.toast('error', 'Sidebar connection order could not be saved.');
+  }
+}
+
 /** Keep saved session order, ignore closed sessions, and append newly opened connections. */
 export function orderedConnectionIds(connections: Record<string, LiveConnection>, order: string[]): string[] {
   return [...new Set([...order, ...Object.keys(connections)])].filter((id) => Object.hasOwn(connections, id));
@@ -403,38 +425,69 @@ function applyUiStyle(style: UiStyle) {
 
 function opened(state: AppState, sessionId: string, connection: OpenConnection): Partial<AppState> {
   const root = containerKey(sessionId, {});
+  const selection = selectConnection(state, sessionId);
+  const view = selection.activeTabId === undefined && !state.activeTabId && !state.splitPane
+    ? restoreConnectionTabs(tabsInScope(state, state.tabs, sessionId), state) : {};
   return {
     connections: { ...state.connections, [sessionId]: { ...connection, status: 'connected' } },
-    ...selectConnection(state, sessionId),
+    ...selection, ...view,
     workspaceStarted: true,
     screen: 'workspace',
     treeRefresh: { ...state.treeRefresh, [root]: (state.treeRefresh[root] ?? 0) + 1 },
   };
 }
 
-export function tabsForConnection(state: Pick<AppState, 'tabs' | 'activeProfileId'>): Tab[] {
-  return state.tabs.filter((tab) => tab.profileId === state.activeProfileId);
+type TabScopeState = Pick<AppState, 'activeProfileId' | 'connectionTabGroups' | 'workspaceUnavailable'>;
+
+function tabScopeKey(groups: ConnectionTabGroup[], id: string | null): string | null {
+  const group = connectionTabGroup(groups, id);
+  return group ? `group:${group.id}` : id;
+}
+
+function tabsInScope(state: TabScopeState, tabs: Tab[], id = state.activeProfileId): Tab[] {
+  if (!id) return [];
+  const ids = new Set(connectionTabGroup(state.connectionTabGroups, id)?.sessionIds ?? [id]);
+  for (const item of state.workspaceUnavailable) ids.delete(item.sessionId);
+  return tabs.filter((tab) => ids.has(tab.profileId));
+}
+
+export function tabsForConnection(state: TabScopeState & Pick<AppState, 'tabs'>): Tab[] {
+  return tabsInScope(state, state.tabs);
 }
 
 function rememberConnectionTabs(state: AppState): Record<string, ConnectionTabs> {
-  const { activeProfileId, activeTabId, splitPane, focusedPane, connectionTabs } = state;
-  return activeProfileId ? { ...connectionTabs, [activeProfileId]: { activeTabId, splitPane, focusedPane } } : connectionTabs;
+  const { activeProfileId, activeTabId, splitPane, focusedPane, connectionTabs, connectionTabGroups } = state;
+  const key = tabScopeKey(connectionTabGroups, activeProfileId);
+  return key ? { ...connectionTabs, [key]: { activeTabId, splitPane, focusedPane } } : connectionTabs;
 }
 
-function selectConnection(state: AppState, id: string | null): Partial<AppState> {
-  if (id === state.activeProfileId) return {};
-  const connectionTabs = rememberConnectionTabs(state);
-  const available = state.tabs.filter((tab) => tab.profileId === id);
-  const saved = id ? connectionTabs[id] : undefined;
-  if (!saved) return { ...EMPTY_CONNECTION_TABS, activeTabId: available.at(-1)?.id ?? null, activeProfileId: id, connectionTabs };
-  const activeTabId = available.find((tab) => tab.id === saved.activeTabId)?.id ?? (saved.activeTabId ? available.at(-1)?.id : null) ?? null;
-  const panes = remainingPanes({ ...state, ...saved }, available, activeTabId);
+function restoreConnectionTabs(available: Tab[], saved?: ConnectionTabs): ConnectionTabs {
+  if (!saved) return { ...EMPTY_CONNECTION_TABS, activeTabId: available.at(-1)?.id ?? null };
+  const activeTabId = available.find((tab) => tab.id === saved.activeTabId)?.id ?? available.at(-1)?.id ?? null;
+  const panes = remainingPanes(saved, available, activeTabId);
   const emptyMain = saved.focusedPane === 'main' && !saved.activeTabId && panes.splitPane?.mainTabId === null;
   return {
     ...EMPTY_CONNECTION_TABS, activeTabId, ...panes,
     ...(emptyMain ? { activeTabId: null, focusedPane: 'main' as const } : {}),
-    activeProfileId: id, connectionTabs,
   };
+}
+
+function selectConnection(state: AppState, id: string | null): Partial<AppState> {
+  const key = tabScopeKey(state.connectionTabGroups, id);
+  if (key === tabScopeKey(state.connectionTabGroups, state.activeProfileId)) return { activeProfileId: id };
+  const connectionTabs = rememberConnectionTabs(state);
+  const available = tabsInScope(state, state.tabs, id);
+  return { ...restoreConnectionTabs(available, key ? connectionTabs[key] : undefined), activeProfileId: id, connectionTabs };
+}
+
+function changeConnectionTabGroups(state: AppState, connectionTabGroups: ConnectionTabGroup[]): Partial<AppState> {
+  const available = tabsForConnection({ ...state, connectionTabGroups });
+  const view = restoreConnectionTabs(available, state);
+  const connectionTabs = { ...rememberConnectionTabs(state) };
+  for (const group of state.connectionTabGroups) {
+    if (!connectionTabGroups.some(({ id }) => id === group.id)) delete connectionTabs[`group:${group.id}`];
+  }
+  return { ...view, connectionTabs, connectionTabGroups };
 }
 
 function captureWorkspace(state: AppState): WorkspaceSession {
@@ -442,7 +495,9 @@ function captureWorkspace(state: AppState): WorkspaceSession {
     .map((id) => state.connections[id])].map(({ sessionId, profileId, scope }) => ({ sessionId, profileId, scope }));
   return {
     connections, activeProfileId: state.activeProfileId, tabs: state.tabs, tabGroups: state.tabGroups,
-    closedTabs: state.closedTabs, connectionTabs: rememberConnectionTabs(state), sqlCounter: state.sqlCounter,
+    closedTabs: state.closedTabs, connectionTabGroups: state.connectionTabGroups,
+    sidebarConnectionOrder: [...new Set([...state.sidebarConnectionOrder, ...connections.map(({ sessionId }) => sessionId)])],
+    connectionTabs: rememberConnectionTabs(state), sqlCounter: state.sqlCounter,
   };
 }
 
@@ -497,7 +552,7 @@ function withoutTabs(groups: TabGroup[], removedIds: string[]): TabGroup[] {
 }
 
 /** Keep pane selections valid when tabs close or a connection disconnects. */
-function remainingPanes(state: AppState, tabs: Tab[], activeId: string | null): Partial<AppState> {
+function remainingPanes(state: ConnectionTabs, tabs: Tab[], activeId: string | null): Partial<ConnectionTabs> {
   const split = state.splitPane;
   if (!split) return { focusedPane: 'main' };
   const tabIds = split.tabIds.filter((id) => tabs.some((tab) => tab.id === id));
@@ -510,7 +565,6 @@ function remainingPanes(state: AppState, tabs: Tab[], activeId: string | null): 
     ? activeId : state.focusedPane === 'split' ? tabId : mainTabId ?? tabId;
   return { splitPane: { ...split, tabIds, tabId, mainTabId }, activeTabId: selected,
     focusedPane: selected && tabIds.includes(selected) ? 'split' : 'main',
-    ...(selected ? { activeProfileId: tabs.find((tab) => tab.id === selected)?.profileId } : {}),
   };
 }
 
@@ -520,12 +574,20 @@ function disconnected(state: AppState, sessionIds: string[]): Partial<AppState> 
   const tabs = state.tabs.filter((tab) => !closing.has(tab.profileId));
   const removedTabIds = state.tabs.filter((tab) => closing.has(tab.profileId)).map((tab) => tab.id);
   const activeProfileId = state.activeProfileId && !closing.has(state.activeProfileId)
-    ? state.activeProfileId : Object.keys(connections)[0] ?? null;
-  const selection = selectConnection({ ...state, tabs }, activeProfileId);
+    ? state.activeProfileId : connectionTabGroup(state.connectionTabGroups, state.activeProfileId)?.sessionIds.find((id) => connections[id])
+      ?? Object.keys(connections)[0] ?? null;
+  const workspaceUnavailable = state.workspaceUnavailable.filter(({ sessionId }) => !closing.has(sessionId));
+  // Scoped sessions receive a new identity if opened separately again. Saved profile IDs can rejoin their groups.
+  const expired = sessionIds.filter((id) => state.connections[id]?.scope || state.workspaceUnavailable.some((item) => item.sessionId === id && item.scope));
+  const connectionTabGroups = separateConnections(state.connectionTabGroups, expired);
+  const next = { ...state, tabs, workspaceUnavailable, connectionTabGroups };
+  const sameScope = tabScopeKey(state.connectionTabGroups, state.activeProfileId) === tabScopeKey(connectionTabGroups, activeProfileId);
+  const selection = sameScope || activeProfileId === state.activeProfileId
+    ? { ...restoreConnectionTabs(tabsInScope(next, tabs, activeProfileId), state), activeProfileId }
+    : selectConnection(next, activeProfileId);
   const connectionTabs = Object.fromEntries(Object.entries(selection.connectionTabs ?? state.connectionTabs).filter(([id]) => !closing.has(id)));
   return {
-    ...selection, connections, tabs, connectionTabs,
-    workspaceUnavailable: state.workspaceUnavailable.filter(({ sessionId }) => !closing.has(sessionId)),
+    ...selection, connections, tabs, connectionTabs, connectionTabGroups, workspaceUnavailable,
     closedTabs: state.closedTabs.filter((tab) => !closing.has(tab.profileId)),
     gridDrafts: Object.fromEntries(tabs.flatMap(({ id }) => state.gridDrafts[id] ? [[id, state.gridDrafts[id]]] : [])),
     unsavedStructureTabs: Object.fromEntries(tabs.flatMap(({ id }) =>
@@ -596,6 +658,7 @@ export const useApp = create<AppState>((set, get) => ({
   workspaceUnavailable: [],
   workspaceOperations: {},
   connectionTabs: {},
+  connectionTabGroups: [],
   async startWorkspace() {
     if (startupHandled) return;
     startupHandled = true;
@@ -645,11 +708,14 @@ export const useApp = create<AppState>((set, get) => ({
       const activeProfileId = session.activeProfileId && connections[session.activeProfileId]
         ? session.activeProfileId : session.connections.find(({ sessionId }) => connections[sessionId])?.sessionId ?? null;
       const tabs = session.tabs;
-      const next = { ...current, ...EMPTY_CONNECTION_TABS, activeProfileId: null, tabs, connectionTabs: session.connectionTabs };
+      const connectionTabGroups = session.connectionTabGroups ?? [];
+      const next = { ...current, ...EMPTY_CONNECTION_TABS, activeProfileId: null, tabs, connectionTabGroups,
+        workspaceUnavailable, connectionTabs: session.connectionTabs };
       set({
         ...EMPTY_CONNECTION_TABS, ...selectConnection(next, activeProfileId), workspaceId: target.id, connections,
+        sidebarConnectionOrder: session.sidebarConnectionOrder ?? session.connections.map(({ sessionId }) => sessionId),
         workspaceUnavailable, connectErrors, connecting: {}, tabs, tabGroups: session.tabGroups, closedTabs: session.closedTabs,
-        connectionTabs: session.connectionTabs, workspaceStarted: true, sqlCounter: session.sqlCounter, draggedTabId: null,
+        connectionTabs: session.connectionTabs, connectionTabGroups, workspaceStarted: true, sqlCounter: session.sqlCounter, draggedTabId: null,
         ...(sameWorkspace ? {} : {
           workspaceRevision: current.workspaceRevision + 1, gridDrafts: {}, unsavedStructureTabs: {}, treeRefresh: {},
         }),
@@ -758,12 +824,19 @@ export const useApp = create<AppState>((set, get) => ({
     const connection = state.connections[profileId];
     const moving = state.tabs.find((tab) => tab.id === id);
     if (state.workspaceBusy || moving?.kind !== 'sql' || moving.profileId === profileId || connection?.status !== 'connected') return;
-    const remaining = tabsForConnection(state).filter((tab) => tab.id !== id);
+    const tabs = state.tabs.map((tab) => tab.id === id ? { ...moving, profileId, context: connection.defaultContext } : tab);
+    const next = { ...state, tabs };
+    if (tabScopeKey(state.connectionTabGroups, moving.profileId) === tabScopeKey(state.connectionTabGroups, profileId)) {
+      set({ tabs });
+      get().activateTab(id);
+      return;
+    }
+    const remaining = tabsForConnection(next);
     const nextId = state.activeTabId === id ? remaining.at(-1)?.id ?? null : state.activeTabId;
-    const previous = { ...state, activeTabId: nextId, ...remainingPanes(state, remaining, nextId) };
+    const previous = { ...next, activeTabId: nextId, ...remainingPanes(state, remaining, nextId) };
     set({
       ...selectConnection(previous, profileId),
-      tabs: state.tabs.map((tab) => tab.id === id ? { ...moving, profileId, context: connection.defaultContext } : tab),
+      tabs,
       tabGroups: withoutTabs(state.tabGroups, [id]),
     });
     get().activateTab(id);
@@ -816,23 +889,67 @@ export const useApp = create<AppState>((set, get) => ({
     set({ tableGroups: groups });
     return true;
   },
-  moveConnection(sourceId, targetId, after) {
+  moveConnection(sourceIds, targetId, zone, outsideGroup) {
     const current = get();
-    if (sourceId === targetId || !Object.hasOwn(current.connections, sourceId) || !Object.hasOwn(current.connections, targetId)) return;
-    const savedProfiles = new Set(current.profiles.map(({ profile }) => profile.id));
-    // Retain closed saved profiles, but forget closed temporary sessions.
-    const order = [...new Set([
-      ...current.sidebarConnectionOrder.filter((id) => Object.hasOwn(current.connections, id) || savedProfiles.has(id)),
-      ...Object.keys(current.connections),
-    ])];
-    order.splice(order.indexOf(sourceId), 1);
-    order.splice(order.indexOf(targetId) + (after ? 1 : 0), 0, sourceId);
-    try {
-      localStorage.setItem('earthql.sidebarConnectionOrder', JSON.stringify(order));
-    } catch {
-      get().toast('error', 'Sidebar connection order could not be saved.');
-    }
+    if (current.workspaceBusy) return;
+    const result = moveConnectionInLayout(sidebarOrderForMove(current), current.connectionTabGroups,
+      Object.keys(current.connections), sourceIds, targetId, zone, uid, outsideGroup);
+    if (!result) return;
+    saveSidebarConnectionOrder(current, result.order);
+    set({
+      sidebarConnectionOrder: result.order,
+      ...(result.groups === current.connectionTabGroups ? {} : changeConnectionTabGroups(current, result.groups)),
+    });
+  },
+  groupSelectedConnections(sessionIds) {
+    const state = get();
+    if (state.workspaceBusy) return;
+    const result = groupConnectionsInLayout(sidebarOrderForMove(state), state.connectionTabGroups,
+      Object.keys(state.connections), sessionIds, uid);
+    if (!result) return;
+    saveSidebarConnectionOrder(state, result.order);
+    set({ ...changeConnectionTabGroups(state, result.groups), sidebarConnectionOrder: result.order });
+  },
+  moveConnectionGroup(groupId, targetId, after) {
+    const state = get();
+    if (state.workspaceBusy || !Object.hasOwn(state.connections, targetId)) return;
+    const order = moveConnectionBlock(sidebarOrderForMove(state), state.connectionTabGroups, groupId, targetId, after);
+    if (!order) return;
+    saveSidebarConnectionOrder(state, order);
     set({ sidebarConnectionOrder: order });
+  },
+  separateConnection(id) {
+    const state = get();
+    if (state.workspaceBusy) return;
+    const groups = separateConnections(state.connectionTabGroups, [id]);
+    if (groups === state.connectionTabGroups) return;
+    const order = [...new Set([...state.sidebarConnectionOrder, ...Object.keys(state.connections)])];
+    set({
+      ...changeConnectionTabGroups(state, groups),
+      sidebarConnectionOrder: connectionBlocks(order, state.connectionTabGroups).flatMap(({ ids }) => ids),
+    });
+  },
+  ungroupConnections(groupId) {
+    const state = get();
+    const group = state.connectionTabGroups.find(({ id }) => id === groupId);
+    if (state.workspaceBusy || !group) return;
+    const order = connectionBlocks(sidebarOrderForMove(state), state.connectionTabGroups).flatMap(({ ids }) => ids);
+    saveSidebarConnectionOrder(state, order);
+    set({
+      ...changeConnectionTabGroups(state, state.connectionTabGroups.filter(({ id }) => id !== groupId)),
+      sidebarConnectionOrder: order,
+    });
+  },
+  addOtherOpenConnectionsToGroup(groupId) {
+    const state = get();
+    if (state.workspaceBusy) return;
+    const openIds = connectionBlocks(orderedConnectionIds(state.connections, state.sidebarConnectionOrder), state.connectionTabGroups)
+      .flatMap(({ ids }) => ids);
+    const groups = addConnectionsToGroup(state.connectionTabGroups, groupId, openIds);
+    if (groups === state.connectionTabGroups) return;
+    const order = connectionBlocks(sidebarOrderForMove(state), groups).flatMap(({ ids }) => ids);
+    saveSidebarConnectionOrder(state, order);
+    set({ ...changeConnectionTabGroups(state, groups), sidebarConnectionOrder: order });
   },
   connecting: {},
   connectErrors: {},
@@ -843,7 +960,7 @@ export const useApp = create<AppState>((set, get) => ({
   closedTabs: [],
   reopenClosedTab() {
     const s = get();
-    const last = s.closedTabs.findLast((tab) => tab.profileId === s.activeProfileId);
+    const last = tabsInScope(s, s.closedTabs).at(-1);
     if (!last) return;
     const id = uid();
     const tab = { ...last, id, refreshVersion: undefined } as Tab;
@@ -1066,7 +1183,11 @@ export const useApp = create<AppState>((set, get) => ({
     if (state.workspaceBusy || state.connecting[profileId]) return false;
     const attempt = { stopping: false };
     connectionAttempts.set(profileId, attempt);
-    set((s) => ({ connecting: { ...s.connecting, [profileId]: true }, connectErrors: { ...s.connectErrors, [profileId]: undefined } }));
+    set((s) => ({
+      screen: 'workspace',
+      connecting: { ...s.connecting, [profileId]: true },
+      connectErrors: { ...s.connectErrors, [profileId]: undefined },
+    }));
     const reconnectStarted = state.connections[profileId] ? performance.now() : undefined;
     try {
       const pending = state.workspaceUnavailable.find(({ sessionId }) => sessionId === profileId);
@@ -1074,12 +1195,18 @@ export const useApp = create<AppState>((set, get) => ({
         pending?.scope ? api.connection.open(pending.profileId, { sessionId: profileId, scope: pending.scope }) :
         api.connection.open(profileId));
       if (connectionAttempts.get(profileId) !== attempt) return false;
-      set((s) => ({ ...opened(s, profileId, connection), workspaceUnavailable: s.workspaceUnavailable.filter(({ sessionId }) => sessionId !== profileId) }));
+      set((s) => {
+        const workspaceUnavailable = s.workspaceUnavailable.filter(({ sessionId }) => sessionId !== profileId);
+        return { ...opened({ ...s, workspaceUnavailable }, profileId, connection), workspaceUnavailable, screen: s.screen };
+      });
       return true;
     } catch (e) {
       const info = errorInfo(e);
       if (connectionAttempts.get(profileId) === attempt && info.category !== 'cancelled') {
         set((s) => ({ connectErrors: { ...s.connectErrors, [profileId]: info } }));
+        if (!state.connections[profileId] && get().screen === 'workspace') {
+          get().toast('error', `${connectionName(profileId)}: ${info.message}`);
+        }
       }
       return false;
     } finally {
@@ -1122,15 +1249,18 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  async disconnect(sessionId) {
-    if (get().workspaceBusy || !await canDisconnect(get(), [sessionId]) || get().workspaceBusy) return;
+  async disconnect(session) {
+    const ids = typeof session === 'string' ? [session] : [...new Set(session)];
+    if (!ids.length || get().workspaceBusy || !await canDisconnect(get(), ids) || get().workspaceBusy) return;
     const operation = uid();
     get().setWorkspaceOperation(operation, true);
     try {
-      await api.connection.close(sessionId);
-      set((s) => disconnected(s, [sessionId]));
-    } catch (e) {
-      get().toast('error', errorInfo(e).message);
+      const results = await Promise.allSettled(ids.map((id) => api.connection.close(id)));
+      const closed = ids.filter((_, index) => results[index].status === 'fulfilled');
+      if (closed.length) set((s) => disconnected(s, closed));
+      for (const result of results) {
+        if (result.status === 'rejected') get().toast('error', errorInfo(result.reason).message);
+      }
     } finally {
       get().setWorkspaceOperation(operation, false);
     }
@@ -1234,22 +1364,20 @@ export const useApp = create<AppState>((set, get) => ({
     if (ids.some((id) => current.gridDrafts[id]?.saving || current.unsavedStructureTabs[id] === 'saving')) return current.toast('info', 'Wait for the cell changes to finish saving.');
     tabs = current.tabs.filter((tab) => !closing.has(tab.id));
     const activeIndex = current.tabs.findIndex((tab) => tab.id === current.activeTabId);
-    const previousProfileId = current.activeProfileId;
-    const sameProfile = tabs
-      .filter((tab) => tab.profileId === previousProfileId)
-      .sort((a, b) => Math.abs(current.tabs.indexOf(a) - activeIndex) - Math.abs(current.tabs.indexOf(b) - activeIndex));
-    const active = tabs.find((tab) => tab.profileId === previousProfileId && tab.id === (keepId ?? current.activeTabId))
-      ?? (activeIndex >= 0 ? sameProfile[0] : undefined);
+    const visible = tabsInScope(current, tabs);
+    const nearby = [...visible].sort((a, b) => Math.abs(current.tabs.indexOf(a) - activeIndex) - Math.abs(current.tabs.indexOf(b) - activeIndex));
+    const active = visible.find((tab) => tab.id === (keepId ?? current.activeTabId)) ?? (activeIndex >= 0 ? nearby[0] : undefined);
+    const panes = { activeTabId: active?.id ?? null, ...remainingPanes(current, visible, active?.id ?? null) };
+    const selected = visible.find(({ id }) => id === panes.activeTabId);
     const tabGroups = withoutTabs(current.tabGroups, ids);
     const closedNow = current.tabs.filter((tab) => closing.has(tab.id));
     set({
       tabs,
-      activeTabId: active?.id ?? null,
-      ...(active && active.id !== current.activeTabId ? { activeProfileId: active.profileId } : {}),
+      ...panes,
+      ...(selected && selected.id !== current.activeTabId ? { activeProfileId: selected.profileId } : {}),
       gridDrafts: Object.fromEntries(Object.entries(current.gridDrafts).filter(([id]) => !closing.has(id))),
       unsavedStructureTabs: Object.fromEntries(Object.entries(current.unsavedStructureTabs).filter(([id]) => !closing.has(id))),
-      tabGroups: active ? expandGroupOf(tabGroups, active.id) : tabGroups,
-      ...remainingPanes(current, tabs.filter((tab) => tab.profileId === previousProfileId), active?.id ?? null),
+      tabGroups: selected ? expandGroupOf(tabGroups, selected.id) : tabGroups,
       closedTabs: [...current.closedTabs, ...closedNow].slice(-MAX_CLOSED_TABS),
     });
   },
@@ -1379,7 +1507,7 @@ useApp.subscribe((state, previous) => {
   if (state.tabs === previous.tabs && state.connections === previous.connections && state.activeProfileId === previous.activeProfileId &&
     state.activeTabId === previous.activeTabId && state.splitPane === previous.splitPane && state.focusedPane === previous.focusedPane &&
     state.tabGroups === previous.tabGroups && state.closedTabs === previous.closedTabs &&
-    state.sidebarConnectionOrder === previous.sidebarConnectionOrder) return;
+    state.sidebarConnectionOrder === previous.sidebarConnectionOrder && state.connectionTabGroups === previous.connectionTabGroups) return;
   clearTimeout(workspaceSaveTimer);
   if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') workspaceSaveTimer = setTimeout(() => useApp.getState().flushWorkspace(), 300);
 });

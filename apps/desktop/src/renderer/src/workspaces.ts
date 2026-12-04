@@ -1,5 +1,6 @@
 import type { ConnectionScope } from '../../shared/api';
 import type { PaneId, SplitPane, Tab } from './store';
+import { parseConnectionTabGroups, type ConnectionTabGroup } from './connection-tab-groups';
 import type { TabGroup } from './tab-groups';
 
 export interface WorkspaceConnection {
@@ -20,6 +21,8 @@ export interface WorkspaceSession {
   tabs: Tab[];
   tabGroups: TabGroup[];
   closedTabs: Tab[];
+  sidebarConnectionOrder?: string[];
+  connectionTabGroups?: ConnectionTabGroup[];
   connectionTabs: Record<string, ConnectionTabs>;
   sqlCounter: number;
 }
@@ -64,6 +67,18 @@ function isSession(value: unknown): value is WorkspaceSession {
     !!session.connectionTabs && typeof session.connectionTabs === 'object' && Number.isSafeInteger(session.sqlCounter);
 }
 
+function normalizeSession(session: WorkspaceSession): WorkspaceSession {
+  const { connectionTabGroups, sidebarConnectionOrder } = session;
+  return {
+    ...session,
+    ...(connectionTabGroups === undefined ? {} : { connectionTabGroups: parseConnectionTabGroups(connectionTabGroups) }),
+    ...(sidebarConnectionOrder === undefined ? {} : {
+      sidebarConnectionOrder: Array.isArray(sidebarConnectionOrder)
+        ? [...new Set(sidebarConnectionOrder.filter((id) => typeof id === 'string'))] : undefined,
+    }),
+  };
+}
+
 export function loadWorkspaces(): WorkspaceLibrary {
   const defaults: WorkspaceLibrary = { version: 1, saved: [], defaultSession: EMPTY_WORKSPACE, last: null, startup: 'fresh', startupId: null };
   try {
@@ -73,10 +88,12 @@ export function loadWorkspaces(): WorkspaceLibrary {
       typeof entry?.id === 'string' && typeof entry.name === 'string' && isSession(entry.session)) : [];
     const last = (data.last?.id === null || saved.some(({ id }: SavedWorkspace) => id === data.last?.id)) &&
       isSession(data.last.session) ? data.last as LastWorkspace : null;
+    const savedWithGroups = saved.map((workspace: SavedWorkspace) => ({ ...workspace, session: normalizeSession(workspace.session) }));
     const startup = data.startup === 'last' || data.startup === 'specific' ? data.startup : defaults.startup;
     // Older libraries stored the unnamed workspace only when it was the latest session.
     const defaultSession = isSession(data.defaultSession) ? data.defaultSession : last?.id === null ? last.session : EMPTY_WORKSPACE;
-    return { version: 1, saved, defaultSession, last, startup, startupId: typeof data.startupId === 'string' ? data.startupId : null };
+    return { version: 1, saved: savedWithGroups, defaultSession: normalizeSession(defaultSession),
+      last: last ? { ...last, session: normalizeSession(last.session) } : null, startup, startupId: typeof data.startupId === 'string' ? data.startupId : null };
   } catch { /* The session library is unavailable. */ }
   return defaults;
 }

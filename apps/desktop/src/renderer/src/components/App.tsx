@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { redo as redoCodeMirror, undo as undoCodeMirror } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { createPortal, flushSync } from 'react-dom';
@@ -20,28 +21,12 @@ import { NotificationsButton } from './NotificationsButton';
 import { ReleaseNotesDialog } from './ReleaseNotesDialog';
 import { UpdateButton } from './UpdateButton';
 import { WorkspacesMenu } from './WorkspacesMenu';
-import { Modal } from './common';
+import { DriverIcon, Modal, Spinner } from './common';
 import { Keys, useShortcuts } from './Shortcut';
 import { useAnchoredMenu } from './ToolbarMenu';
 import { effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
 
 const releaseNotesSeenKey = `earthql.releaseNotesSeen.${appVersion}`;
-
-function GearIcon() {
-  return (
-    <svg className="settings-glyph" aria-hidden="true" viewBox="0 0 16 16" width="13" height="13">
-      <path
-        className="classic-glyph"
-        fill="currentColor"
-        d="M6.4 1.2h3.2l.5 1.9c.4.15.78.35 1.13.58l1.87-.63 1.6 2.77-1.46 1.3a5 5 0 0 1 0 1.3l1.46 1.3-1.6 2.77-1.87-.63c-.35.23-.73.43-1.13.58l-.5 1.9H6.4l-.5-1.9a4.9 4.9 0 0 1-1.13-.58l-1.87.63-1.6-2.77 1.46-1.3a5 5 0 0 1 0-1.3L1.3 5.14l1.6-2.77 1.87.63c.35-.23.73-.43 1.13-.58zM8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5"
-      />
-      <g className="modern-glyph" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
-        <path d="M2 4h2m4 0h6M2 8h6m4 0h2M2 12h2m4 0h6" />
-        <circle cx="6" cy="4" r="1.5" /><circle cx="10" cy="8" r="1.5" /><circle cx="6" cy="12" r="1.5" />
-      </g>
-    </svg>
-  );
-}
 
 function FooterActions({ onSettings, onKeychain, onFeedback, onReleaseNotes }: {
   onSettings: () => void;
@@ -68,9 +53,7 @@ function FooterActions({ onSettings, onKeychain, onFeedback, onReleaseNotes }: {
     <button type="button" className="btn small ghost footer-tooltip" aria-label="Application menu"
       data-tooltip="Application menu" aria-haspopup="menu" aria-expanded={open} ref={trigger}
       onClick={() => setOpen((shown) => !shown)}>
-      <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeLinecap="round">
-        <path d="M2.5 4h11m-11 4h11m-11 4h11" />
-      </svg>
+      <MaterialIcon name="menu" />
     </button>
     {open && <div className="toolbar-menu footer-actions-menu" role="menu" aria-label="Application menu" ref={menu}
       onBlur={(event) => { if (!root.current?.contains(event.relatedTarget)) setOpen(false); }}
@@ -91,30 +74,21 @@ function FooterActions({ onSettings, onKeychain, onFeedback, onReleaseNotes }: {
         items[next]?.focus();
       }}>
       <button type="button" role="menuitem" aria-keyshortcuts={sc.aria('open-settings')} onClick={() => choose(onSettings)}>
-        <GearIcon />
+        <MaterialIcon name="settings" />
         <span>Settings</span>
       </button>
       <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => choose(onKeychain)}>
-        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-          <g transform="translate(16 0) scale(-1 1)">
-            <path d="M8 7a3.5 3.5 0 1 1 0 2H6.5v1.5h-2V9H2V7Z" />
-            <circle cx="12" cy="8" r=".65" />
-          </g>
-        </svg>
+        <MaterialIcon name="key" className="keychain-glyph" />
         <span>Keychain</span>
       </button>
       <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => choose(onFeedback)}>
-        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeLinejoin="round">
-          <path d="M2 2.5h12v8.5H7l-3 2.5V11H2zM8 4.5v3m0 1v1" />
-        </svg>
+        <MaterialIcon name="feedback" />
         <span>Feedback &amp; Bug report</span>
       </button>
       <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => choose(() => {
         if (trigger.current) onReleaseNotes(trigger.current);
       })}>
-        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 2h5l3 3v9H4zM9 2v3h3M6 8h4m-4 3h4" />
-        </svg>
+        <MaterialIcon name="file" />
         <span>Release notes</span>
         <small className="muted">v{appVersion}</small>
       </button>
@@ -123,9 +97,7 @@ function FooterActions({ onSettings, onKeychain, onFeedback, onReleaseNotes }: {
           if (!supported) useApp.getState().toast('info', 'Update checks are unavailable in this build.');
         }).catch((error) => useApp.getState().toast('error', errorInfo(error).message));
       })}>
-        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M13 6a5.5 5.5 0 1 0 .2 3M13 2.5V6H9.5" />
-        </svg>
+        <MaterialIcon name="refresh" />
         <span>Check for updates</span>
       </button>
     </div>}
@@ -222,8 +194,9 @@ export function App() {
     void api.keybindings.apply(useApp.getState().keybindings).catch(() => undefined);
   }, []);
   const { screen, tabs, activeTabId, activeProfileId, newSqlTab, setScreen, loadProfiles, toasts } = useApp();
-  const { startWorkspace, workspaceBusy, workspaceRevision, connections } = useApp();
-  const { discardPrompt, resolveDiscard } = useApp();
+  const { startWorkspace, workspaceBusy, workspaceRevision, connections, connectionTabGroups, workspaceUnavailable } = useApp();
+  const { connecting, stopConnecting, discardPrompt, resolveDiscard } = useApp();
+  const openingConnections = Object.keys(connecting).filter((id) => connecting[id] && !connections[id]);
   const { splitPane, closeSplit, focusedPane, focusPane, draggedTabId } = useApp();
   const [mainHost, setMainHost] = useState<HTMLDivElement | null>(null);
   const [splitHost, setSplitHost] = useState<HTMLDivElement | null>(null);
@@ -235,7 +208,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [splitWidth, setSplitWidth] = useState<number | null>(null);
   const [splitHeight, setSplitHeight] = useState<number | null>(null);
-  const connectionTabs = tabsForConnection({ tabs, activeProfileId });
+  const connectionTabs = tabsForConnection({ tabs, activeProfileId, connectionTabGroups, workspaceUnavailable });
   const activeTab = connectionTabs.find((tab) => tab.id === activeTabId);
   const formatFooterShortcut = (command: string, id: string) => {
     const shortcut = sc.label(id);
@@ -430,7 +403,7 @@ export function App() {
                 <TabBar pane="main" titlebarControl={sidebarHidden && !splitFirst ? sidebarToggle : undefined} />
                 <div className="tab-content" ref={setMainHost}>
                 <PanelDropPreview key={draggedTabId ?? 'idle'} pane="main" />
-                {mainTabs.length === 0 && (
+                {mainTabs.length === 0 && (openingConnections.length === 0 || activeProfileId) && (
                   <div className="welcome" style={{ height: '100%' }}>
                     <h2>{activeProfileId ? connectionName(activeProfileId) : 'EarthQL'}</h2>
                     <p>{activeProfileId ? 'Pick a table or view in the sidebar, or open a SQL query.' : 'Open a connection to start working.'}</p>
@@ -451,11 +424,29 @@ export function App() {
               </div>
               {!splitFirst && <>{splitDividerEl}{splitPaneEl}</>}
             </div>
+            {sidebarHidden && openingConnections.map((id) => {
+              const profileId = workspaceUnavailable.find(({ sessionId }) => sessionId === id)?.profileId ?? id;
+              const profile = profiles.find(({ profile }) => profile.id === profileId)?.profile;
+              const name = profile?.name ?? connectionName(id);
+              return <div className="row workspace-connection-progress" key={id}>
+                <span className="row grow" role="status" aria-label={`Connecting to ${name}`}>
+                  {profile && <DriverIcon driver={profile.driver} size={20} />}
+                  {name}
+                  <span className="row workspace-connection-dot" style={{ color: profile?.env.color || 'var(--accent)' }}>
+                    <Spinner />
+                  </span>
+                </span>
+                <button type="button" className="btn icon ghost" aria-label={`Stop connecting to ${name}`}
+                  title="Stop connecting" onClick={() => void stopConnecting(id)}>
+                  <MaterialIcon name="stop" />
+                </button>
+              </div>;
+            })}
           </main>
           {tabs.map((tab) => {
             if (!connections[tab.profileId]) return null;
             const inSplit = !!splitPane?.tabIds.includes(tab.id);
-            const visible = tab.profileId === activeProfileId && tab.id === (inSplit ? splitPane?.tabId : mainTabId);
+            const visible = tab.id === (inSplit ? splitPane?.tabId : mainTabId);
             return <MountedTab key={`${workspaceRevision}:${tab.id}`} tab={tab} host={inSplit ? splitHost : mainHost} visible={visible} active={screen === 'workspace' && visible && tab.id === activeTabId} />;
           })}
         </div>

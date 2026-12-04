@@ -1,10 +1,9 @@
+import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 function ChevronDown() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 10 6" width="9" height="6" className="toolbar-chevron">
-      <path d="M1 1l4 3.2L9 1" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <MaterialIcon name="chevron" size={12} className="toolbar-chevron" />
   );
 }
 

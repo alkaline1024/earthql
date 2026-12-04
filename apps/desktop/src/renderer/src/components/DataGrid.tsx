@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
@@ -25,16 +26,11 @@ import { useApp } from '../store';
 const ROW_H = 26;
 
 function GridChevron({ direction }: { direction: 'up' | 'down' }) {
-  const path = direction === 'up' ? 'm3 7.5 3-3 3 3' : 'm3 4.5 3 3 3-3';
-  return <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d={path} />
-  </svg>;
+  return <MaterialIcon name={direction === 'up' ? 'chevronUp' : 'chevron'} size={12} />;
 }
 
 function GridArrowRight() {
-  return <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M2 6h8m-3-3 3 3-3 3" />
-  </svg>;
+  return <MaterialIcon name="arrowRight" size={12} />;
 }
 
 export interface GridChoice {
@@ -715,9 +711,7 @@ export function DataGrid({
                       editing?.isDefault?.(vr.index, ci) ? choice.expression === 'default' :
                         row[ci] === null && !choice.expression && choice.value === null) : -1;
                   const choiceControl = !!choices?.length && <span className="grid-cell-choice">
-                    <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" aria-hidden="true">
-                      <path d="m3 4.5 3-3 3 3m-6 3 3 3 3-3" />
-                    </svg>
+                    <MaterialIcon name="expand" size={12} />
                     <select aria-label={`Choose ${col.name}, row ${rowOffset + vr.index + 1}`} value={selectedChoice >= 0 ? selectedChoice : ''}
                       tabIndex={-1}
                       onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}

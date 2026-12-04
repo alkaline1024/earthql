@@ -38,7 +38,9 @@ PostgreSQL, MySQL and SQL Server profiles can connect through an SSH tunnel usin
 
 ## Workspaces
 
-Open the **Workspaces** menu in the lower-left corner to create a named workspace, save a copy of the current workspace, or reopen the latest session. Use a saved workspace’s **⋯** menu or right-click it to rename, duplicate, or delete it. Switch connections in the sidebar to return to each connection’s own tabs. EarthQL saves tab order, groups, split panels, SQL drafts, and the current table view on this Mac. Reopening reconnects to the saved profiles and restores the editors. To run a restored SQL draft, use **Run** in its editor.
+Open the **Workspaces** menu in the lower-left corner to create a named workspace, save a copy of the current workspace, or reopen the latest session. Use a saved workspace’s **⋯** menu or right-click it to rename, duplicate, or delete it. EarthQL saves tab order, groups, split panels, SQL drafts, and the current table view on this Mac. Reopening reconnects to the saved profiles and restores the editors. To run a restored SQL draft, use **Run** in its editor.
+
+Drag a connection between rows in the workspace sidebar to reorder it. Drop it in the middle of another connection to share a tab bar. A tinted border marks connections in the same group. Drag the grip at the top to move the entire group, or right-click it to ungroup all members or add the other open connections. Drag a connection out of the group or right-click it and choose **Separate from Group** to return to separate tabs. Use ⌘-click to select individual connections or ⇧-click for a range, then right-click a selected row and choose **Group Selected Connections** or drag the selection together. Use **Add Selected Connections to Group** in the target group’s grip menu to move a selection into it. Order and group membership are saved with the workspace.
 
 **Default Workspace** is always available above **Saved workspaces**. It keeps its own connections and tabs when you switch to a named workspace. To keep a named copy of the current workspace, choose **Save Workspace As…**.
 

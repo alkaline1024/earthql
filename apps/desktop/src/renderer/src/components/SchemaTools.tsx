@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { describePath, type ObjectPath, type TreeNode } from '@earthql/core';
@@ -215,14 +216,10 @@ export function SchemaTools({ profileId, initialTables, onClose, restored }: { p
   const dialog = <Modal title="ER diagram" onClose={onClose} className={`er-diagram-modal${fullscreen ? ' er-diagram-fullscreen' : ''}`}
     headExtra={!restored && <><button type="button" className="btn ghost icon no-drag" aria-label="Open diagram in separate window" title="Open diagram in separate window"
       disabled={busy || exporting || detaching} onClick={() => void detach()}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M13 5H5v14h14v-8M14 4h6v6m0-6-9 9" />
-      </svg>
+      <MaterialIcon name="external" size={16} />
     </button><button type="button" className="btn ghost icon no-drag er-diagram-fullscreen-toggle" aria-label={fullscreen ? 'Exit full window' : 'Expand to full window'}
       title={fullscreen ? 'Exit full window' : 'Expand to full window'} aria-pressed={fullscreen} onClick={() => setFullscreen((value) => !value)}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d={fullscreen ? 'M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5' : 'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5'} />
-      </svg>
+      <MaterialIcon name={fullscreen ? 'fullscreenExit' : 'fullscreen'} size={16} />
     </button></>}>
     <div className="er-diagram-content" inert={detaching}>
       {detachError && <div className="err er-diagram-detach-error" role="alert">{detachError}</div>}
@@ -235,9 +232,7 @@ export function SchemaTools({ profileId, initialTables, onClose, restored }: { p
           aria-pressed={panel === 'tables'} aria-expanded={panel === 'tables'} aria-controls={sidebarId} onClick={() => togglePanel('tables')}><ObjectIcon kind="table" /></button>
         <button type="button" className="btn ghost icon" disabled={!result} aria-label="Diagram information" title="Diagram information"
           aria-pressed={panel === 'info'} aria-expanded={panel === 'info'} aria-controls={sidebarId} onClick={() => togglePanel('info')}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" />
-          </svg>
+          <MaterialIcon name="info" size={18} />
         </button>
         <button type="button" className="btn ghost icon" disabled={!result} aria-label="Export" title="Export"
           aria-pressed={panel === 'export'} aria-expanded={panel === 'export'} aria-controls={sidebarId} onClick={() => togglePanel('export')}><ContextMenuIcon name="export" /></button>

@@ -39,12 +39,14 @@ interface DropTarget {
 export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titlebarControl?: ReactNode }) {
   const sc = useShortcuts();
   const {
-    tabs: allTabs, activeTabId: globalActiveTabId, activeProfileId, activateTab, closeTab, closeTabs, newSqlTab: createSqlTab, refreshTab, renameTab,
+    tabs: allTabs, activeTabId: globalActiveTabId, activeProfileId, connectionTabGroups, workspaceUnavailable, activateTab, closeTab, closeTabs, newSqlTab: createSqlTab, refreshTab, renameTab,
     splitPane, focusPane, moveTabToPane, draggedTabId, draggedTabWidth, setDraggedTabId,
     tabGroups, moveTab, moveTabsToGroup, createTabGroup, renameTabGroup, setTabGroupColor, toggleTabGroupCollapsed, removeTabGroup,
     openSplit,
   } = useApp();
-  const tabs = tabsForConnection({ tabs: allTabs, activeProfileId }).filter((tab) => pane === 'split' ? splitPane?.tabIds.includes(tab.id) : !splitPane?.tabIds.includes(tab.id));
+  const scopeTabs = tabsForConnection({ tabs: allTabs, activeProfileId, connectionTabGroups, workspaceUnavailable });
+  const scopeTabIds = new Set(scopeTabs.map(({ id }) => id));
+  const tabs = scopeTabs.filter((tab) => pane === 'split' ? splitPane?.tabIds.includes(tab.id) : !splitPane?.tabIds.includes(tab.id));
   const activeTabId = pane === 'split' ? splitPane?.tabId : splitPane ? splitPane.mainTabId : globalActiveTabId;
   function newSqlTab(profileId: string) { focusPane(pane); createSqlTab(profileId); }
   const unsavedStructureTabs = useApp((s) => s.unsavedStructureTabs);
@@ -454,7 +456,7 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
           {segments.map(({ group, tabs: segmentTabs }, index) => {
             if (!group) return <Fragment key={`u-${segmentTabs[0]?.id ?? index}`}>{segmentTabs.map(renderTab)}</Fragment>;
             return (
-              <div key={group.id} className="tab-group" style={{ '--group-color': group.color } as CSSProperties}>
+              <div key={`${group.id}:${segmentTabs[0].id}`} className="tab-group" style={{ '--group-color': group.color } as CSSProperties}>
                 <button
                   type="button"
                   data-group-id={group.id}
@@ -526,7 +528,7 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
               <ContextMenuItem icon="edit" label="Rename Tab" onClick={() => invoke(() => setRename({ id: target.id, title: tabTitle(target) }))} />
               <ContextSubmenu label="Add to Group" icon={<ContextMenuIcon name="addGroup" />}>
                 <ContextMenuItem icon="removeGroup" label="Ungrouped" onClick={() => invoke(() => moveTabsToGroup([target.id], null))} />
-                {tabGroups.map((group) => (
+                {tabGroups.filter((group) => group.tabIds.some((id) => scopeTabIds.has(id))).map((group) => (
                   <ContextMenuItem icon="groups" key={group.id} label={group.name} onClick={() => invoke(() => moveTabsToGroup([target.id], group.id))} />
                 ))}
                 <div className="conn-menu-separator" role="separator" />

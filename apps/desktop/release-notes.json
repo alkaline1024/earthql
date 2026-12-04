@@ -1,4 +1,30 @@
 {
+  "0.4.1": {
+    "th": {
+      "highlights": [
+        "จัดกลุ่มการเชื่อมต่อในแถบด้านข้างของ Workspace เพื่อใช้แถบแท็บร่วมกัน ลากเพื่อเปลี่ยนลำดับ และบันทึกลำดับกับกลุ่มไว้ใน Workspace ได้"
+      ],
+      "features": [
+        "ในหน้า Connections เลือกหลายรายการ คลิกขวา แล้วกด Connects (N) เพื่อเชื่อมต่อรายการที่เลือกพร้อมกัน"
+      ],
+      "improvements": [
+        "เลือกการเชื่อมต่อหลายรายการเพื่อจัดกลุ่ม เชื่อมต่อใหม่ หรือปิดพร้อมกันจากแถบด้านข้าง",
+        "ปรับไอคอนในเมนู แถบเครื่องมือ ตารางข้อมูล และ ER Diagram ให้สอดคล้องกับสไตล์ Classic และ Modern"
+      ]
+    },
+    "en": {
+      "highlights": [
+        "Group connections in the Workspace sidebar to share a tab bar. Drag to reorder connections or groups, and reopen the workspace to restore their order and grouping."
+      ],
+      "features": [
+        "In Connections, select multiple connections, right-click, and choose Connects (N) to connect them in one action."
+      ],
+      "improvements": [
+        "Select multiple connections in the sidebar to group, reconnect, or close them together.",
+        "Updated icons across menus, toolbars, the data grid, and ER Diagram to match the Classic and Modern styles."
+      ]
+    }
+  },
   "0.4.0": {
     "th": {
       "highlights": [

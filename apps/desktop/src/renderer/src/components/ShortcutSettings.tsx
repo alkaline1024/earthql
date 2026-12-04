@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useMemo, useState } from 'react';
 import {
   SHORTCUTS,
@@ -19,9 +20,7 @@ import { Keys } from './Shortcut';
 
 function PencilIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
-      <path fill="currentColor" d="M11.9 1.6a1.9 1.9 0 0 1 2.7 2.7l-8.5 8.5-3.6.9.9-3.6zm-1 2.1L3.5 11.1l-.4 1.6 1.6-.4 7.4-7.4z" />
-    </svg>
+    <MaterialIcon name="edit" size={14} />
   );
 }
 

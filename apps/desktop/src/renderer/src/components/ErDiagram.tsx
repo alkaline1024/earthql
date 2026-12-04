@@ -1,3 +1,4 @@
+import { MaterialIcon } from './MaterialIcon';
 import { memo, useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { describePath } from '@earthql/core';
 import type { DiagramLayout } from '../../../shared/diagram-window';
@@ -25,11 +26,7 @@ function createTextMeasurer() {
 export type { DiagramPanel } from '../../../shared/diagram-window';
 
 function SettingsIcon({ size = 16 }: { size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M10 3h4l.6 2.5 1.6.9 2.5-.7 2 3.5-1.8 1.8v2l1.8 1.8-2 3.5-2.5-.7-1.6.9L14 21h-4l-.6-2.5-1.6-.9-2.5.7-2-3.5L5.1 13v-2L3.3 9.2l2-3.5 2.5.7 1.6-.9L10 3Z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>;
+  return <MaterialIcon name="settings" size={size} />;
 }
 
 export function DiagramSidebar({ title, hidden, onClose, children }: { title: string; hidden?: boolean; onClose(): void; children: ReactNode }) {
@@ -405,9 +402,7 @@ export const ErDiagram = memo(function ErDiagram({ snapshot, selected, svg, cont
               <button type="button" className="btn icon er-diagram-reset-points" aria-label="Reset relationship points" title="Reset relationship points"
                 style={{ width: 26 / zoom, height: 26 / zoom }}
                 onPointerDown={(event) => event.stopPropagation()} onClick={() => resetRoute(activeLink.key)}>
-                <svg width={16 / zoom} height={16 / zoom} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M20 10a8 8 0 1 0 0 4m0-9v5h-5" />
-                </svg>
+                <MaterialIcon name="refresh" size={16 / zoom} />
               </button>
             </div>
           </foreignObject>;
@@ -452,17 +447,15 @@ export const ErDiagram = memo(function ErDiagram({ snapshot, selected, svg, cont
       <button type="button" className="btn small footer-tooltip" data-tooltip="Zoom in" aria-label="Zoom in" disabled={zoomPercent >= 200} onClick={() => changeZoom(zoomPercentRef.current + 25)}>+</button>
       <span className="er-diagram-toolbar-divider" aria-hidden="true" />
       <button type="button" className="btn small icon footer-tooltip" data-tooltip="Fit diagram in view" aria-label="Fit diagram in view" disabled={!nodes.length} onClick={fitDiagram}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5M8 12h8m-4-4v8" /></svg>
+        <MaterialIcon name="fit" size={16} />
       </button>
       <button type="button" className="btn small icon footer-tooltip" data-tooltip="Reset viewport position" aria-label="Reset viewport position"
         disabled={!hasNodes || (pan.x === DEFAULT_PAN.x && pan.y === DEFAULT_PAN.y)} onClick={() => movePan(DEFAULT_PAN)}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6" />
-        </svg>
+        <MaterialIcon name="home" size={16} />
       </button>
       <button type="button" className="btn small icon footer-tooltip" data-tooltip={panMode ? 'Exit pan mode' : 'Pan mode: drag anywhere to move the canvas'}
         aria-label="Pan mode" aria-pressed={panMode} onClick={() => setPanMode((current) => !current)}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 12V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6c0 4-2 7-6 7h-3c-2 0-3.5-1-4.5-2.5L4 14a1.7 1.7 0 0 1 2.7-2z" /></svg>
+        <MaterialIcon name="pan" size={16} />
       </button>
       <span className="er-diagram-toolbar-divider" aria-hidden="true" />
       <button type="button" className="btn small icon footer-tooltip" data-tooltip="Reset table positions" aria-label="Reset table positions"
@@ -471,15 +464,11 @@ export const ErDiagram = memo(function ErDiagram({ snapshot, selected, svg, cont
           for (const card of cards) delete next[card.node.key];
           return next;
         })}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3 4v5h5M3.7 9a8.5 8.5 0 1 1 .5 7" />
-        </svg>
+        <MaterialIcon name="history" size={16} />
       </button>
       <button type="button" className="btn small icon footer-tooltip" data-tooltip={toggleTablesLabel} aria-label={toggleTablesLabel}
         disabled={!expandableKeys.length} onClick={toggleAllTables}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d={allExpanded ? 'M8 5l4 4 4-4M8 19l4-4 4 4' : 'M8 9l4-4 4 4M8 15l4 4 4-4'} />
-        </svg>
+        <MaterialIcon name={allExpanded ? 'collapse' : 'expand'} size={16} />
       </button>
     </div>
   </div>;
