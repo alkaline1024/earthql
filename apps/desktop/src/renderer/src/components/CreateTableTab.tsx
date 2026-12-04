@@ -11,21 +11,11 @@ import {
   type TypeOption,
 } from '@earthql/core';
 import { api, errorInfo } from '../api';
-import { noteError, profileOf, useApp } from '../store';
+import { noteError, profileOf, useApp, type CreateTabDraft } from '../store';
 import { ContextBar } from './ContextBar';
 import { ConfirmTarget, ErrorView, Modal, Spinner } from './common';
 
-interface ColDraft {
-  key: number;
-  name: string;
-  baseType: string; // type name from the list, or '__custom'
-  params: string;
-  custom: string;
-  nullable: boolean;
-  primaryKey: boolean;
-  defaultKind: ColumnDefault['kind'];
-  defaultValue: string;
-}
+type ColDraft = CreateTabDraft['cols'][number];
 
 let keySeq = 1;
 
@@ -36,7 +26,7 @@ function fullType(c: ColDraft, types: TypeOption[]): string {
   return c.baseType;
 }
 
-export function CreateTableTab({ tabId, profileId, container, refreshVersion = 0 }: { tabId: string; profileId: string; container: Partial<ObjectPath>; refreshVersion?: number }) {
+export function CreateTableTab({ tabId, profileId, container, draft, refreshVersion = 0 }: { tabId: string; profileId: string; container: Partial<ObjectPath>; draft?: CreateTabDraft; refreshVersion?: number }) {
   const conn = useApp((s) => s.connections[profileId]);
   const { openTab, closeTab, refreshTree, toast } = useApp();
   const profile = profileOf(profileId)?.profile;
@@ -46,33 +36,43 @@ export function CreateTableTab({ tabId, profileId, container, refreshVersion = 0
   const topLevel = hierarchy[0] as 'catalog' | 'database';
   const hasSchema = hierarchy.includes('schema');
 
-  const [top, setTop] = useState<string>(container.catalog ?? container.database ?? conn?.defaultContext.catalog ?? conn?.defaultContext.database ?? '');
-  const [schema, setSchema] = useState<string>(container.schema ?? conn?.defaultContext.schema ?? '');
+  const [top, setTop] = useState<string>(draft?.top ?? container.catalog ?? container.database ?? conn?.defaultContext.catalog ?? conn?.defaultContext.database ?? '');
+  const [schema, setSchema] = useState<string>(draft?.schema ?? container.schema ?? conn?.defaultContext.schema ?? '');
   const [topOptions, setTopOptions] = useState<string[]>([]);
   const [schemaOptions, setSchemaOptions] = useState<string[]>([]);
-  const [name, setName] = useState('');
-  const [ifNotExists, setIfNotExists] = useState(false);
+  const [name, setName] = useState(draft?.name ?? '');
+  const [ifNotExists, setIfNotExists] = useState(draft?.ifNotExists ?? false);
   const defaultIntType = types.find((t) => /^(bigint|BIGINT)$/.test(t.name))?.name ?? types[0]?.name ?? 'INT';
   const textType = types.find((t) => t.group === 'text')?.name ?? 'VARCHAR';
-  const [cols, setCols] = useState<ColDraft[]>(() => [
-    { key: keySeq++, name: 'id', baseType: defaultIntType, params: '', custom: '', nullable: false, primaryKey: true, defaultKind: 'none', defaultValue: '' },
-    {
-      key: keySeq++,
-      name: 'name',
-      baseType: textType,
-      params: types.find((t) => t.name === textType)?.defaultParams ?? '',
-      custom: '',
-      nullable: true,
-      primaryKey: false,
-      defaultKind: 'none',
-      defaultValue: '',
-    },
-  ]);
+  const [cols, setCols] = useState<ColDraft[]>(() => {
+    if (draft) {
+      keySeq = Math.max(keySeq, ...draft.cols.map(({ key }) => key + 1));
+      return draft.cols;
+    }
+    return [
+      { key: keySeq++, name: 'id', baseType: defaultIntType, params: '', custom: '', nullable: false, primaryKey: true, defaultKind: 'none', defaultValue: '' },
+      {
+        key: keySeq++,
+        name: 'name',
+        baseType: textType,
+        params: types.find((t) => t.name === textType)?.defaultParams ?? '',
+        custom: '',
+        nullable: true,
+        primaryKey: false,
+        defaultKind: 'none',
+        defaultValue: '',
+      },
+    ];
+  });
   const [preview, setPreview] = useState<BuiltStatement | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<ErrorInfo | null>(null);
   const [createPriv, setCreatePriv] = useState<string | null>(null);
+
+  useEffect(() => {
+    useApp.getState().setCreateDraft(tabId, { top, schema, name, ifNotExists, cols });
+  }, [tabId, top, schema, name, ifNotExists, cols]);
 
   // Top-level containers (databases / catalogs)
   useEffect(() => {
@@ -151,6 +151,7 @@ export function CreateTableTab({ tabId, profileId, container, refreshVersion = 0
     });
 
   async function create() {
+    useApp.getState().setWorkspaceOperation(tabId, true);
     setRunning(true);
     setError(null);
     try {
@@ -172,6 +173,7 @@ export function CreateTableTab({ tabId, profileId, container, refreshVersion = 0
       setError(errorInfo(e));
       setConfirm(false);
     } finally {
+      useApp.getState().setWorkspaceOperation(tabId, false);
       setRunning(false);
     }
   }

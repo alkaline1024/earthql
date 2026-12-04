@@ -4,6 +4,7 @@ import { registerIpc } from './ipc';
 import { SessionManager } from './sessions';
 import { setupActivity } from './activity';
 import { createUpdateCheck } from './updates';
+import { registerDiagramWindows } from './diagram-windows';
 import { SHORTCUTS, effectiveAccelerator, matchesAccelerator, sanitizeOverrides, type KeybindingOverrides } from '../shared/keybindings';
 
 declare const __EARTHQL_DEV_ACTIVITY_PREVIEW__: boolean;
@@ -77,13 +78,15 @@ function createWindow(): void {
       matchesAccelerator(key, effectiveAccelerator('grid-undo-restore', keybindings), mac) ? 'grid-undo-restore' :
       matchesAccelerator(key, effectiveAccelerator('editor-undo', keybindings), mac) ? 'undo' :
       matchesAccelerator(key, effectiveAccelerator('editor-redo', keybindings), process.platform === 'darwin') ? 'redo' :
+      matchesAccelerator(key, effectiveAccelerator('beautify', keybindings), mac) ? 'beautify' :
       matchesAccelerator(key, effectiveAccelerator('reconnect', keybindings), process.platform === 'darwin') ? 'reconnect' : null;
     if (!command) return;
     event.preventDefault();
-    if (!input.isAutoRepeat || command !== 'reconnect') mainWindow?.webContents.send('menu:command', command);
+    if (!input.isAutoRepeat || command === 'undo' || command === 'redo' || command.startsWith('grid-')) mainWindow?.webContents.send('menu:command', command);
   });
 
   mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('closed', () => { mainWindow = null; });
 
   // Never navigate the app window away; open links in the default browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -109,6 +112,10 @@ function setupUpdates(): void {
     quitting = true;
     await closeSessionsForQuit();
   }, () => { quitting = false; });
+  ipcMain.handle('updates:check', () => {
+    checkForUpdates?.();
+    return { ok: true, value: !!checkForUpdates };
+  });
   if (!checkForUpdates) {
     ipcMain.handle('updates:status', () => ({ ok: true, value: { available: false, busy: false, downloadPercent: null } }));
     ipcMain.handle('updates:install', () => ({ ok: true, value: undefined }));
@@ -116,7 +123,14 @@ function setupUpdates(): void {
 }
 
 function buildMenu(): void {
-  const send = (cmd: string) => () => mainWindow?.webContents.send('menu:command', cmd);
+  const send = (cmd: string) => () => {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && focused !== mainWindow) {
+      if (cmd === 'close-tab') focused.close();
+      return;
+    }
+    mainWindow?.webContents.send('menu:command', cmd);
+  };
   // Every rebindable menu item comes from the keybinding registry in ../shared/keybindings.
   const item = (id: string): Electron.MenuItemConstructorOptions => {
     const def = SHORTCUTS.find((d) => d.id === id);
@@ -241,12 +255,13 @@ app.whenReady().then(() => {
     app.dock?.setIcon(path.join(app.getAppPath(), 'src', 'renderer', 'public', process.env.ELECTRON_RENDERER_URL ? 'earthql-dev.png' : 'earthql.png'));
   }
   registerIpc(sessions);
+  registerDiagramWindows();
   setupUpdates();
   setupActivity({ preview: __EARTHQL_DEV_ACTIVITY_PREVIEW__, send: __EARTHQL_DEV_ACTIVITY_SEND__ });
   buildMenu();
   createWindow();
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow) createWindow();
   });
 });
 

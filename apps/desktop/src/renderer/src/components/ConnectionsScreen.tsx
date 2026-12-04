@@ -13,7 +13,7 @@ import {
 } from '@earthql/core';
 import { createPortal } from 'react-dom';
 import { api, errorInfo, onMenuCommand, uid } from '../api';
-import { isQueryAlertLevel, queryAlertLevel } from '../../../shared/query-alerts';
+import { isQueryAlertLevel, queryAlertLevel, QUERY_ALERT_OPTIONS } from '../../../shared/query-alerts';
 import { ENV_PRESETS } from '../../../shared/environments';
 import { useApp } from '../store';
 import { ContextSubmenu as ConnectionMenuBranch } from './ContextSubmenu';
@@ -311,7 +311,7 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
             ＋ New
           </button>
         </div>
-        <div className="row" style={{ padding: '0 14px 8px' }}>
+        <div className="row" style={{ padding: '0 14px 8px', flexWrap: 'wrap' }}>
           <button type="button" className="btn small ghost" onClick={() => setQuickStartOpen(true)}>Quick Start</button>
           <span className="spacer" />
           <button className="btn small" title="Import a TablePlus connection file" onClick={() => setTransfer('import')}>Import…</button>
@@ -586,6 +586,7 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
             connecting={connectingProfiles.has(selected.profile.id)}
             connectError={connectErrors[selected.profile.id]}
             onConnect={() => void connect(selected.profile.id)}
+            onStopConnect={connecting[selected.profile.id] ? () => void useApp.getState().stopConnecting(selected.profile.id) : undefined}
             onSaved={() => undefined}
             onDeleted={() => setSelectedId(null)}
             onDuplicate={() => {
@@ -729,6 +730,7 @@ function ProfileEditor({
   connecting,
   connectError,
   onConnect,
+  onStopConnect,
   onSaved,
   onCancel,
   onDeleted,
@@ -741,6 +743,7 @@ function ProfileEditor({
   connecting?: boolean;
   connectError?: ReturnType<typeof errorInfo>;
   onConnect?: () => void;
+  onStopConnect?: () => void;
   onSaved: (p: ConnectionProfile) => void;
   onCancel?: () => void;
   onDeleted?: () => void;
@@ -881,9 +884,17 @@ function ProfileEditor({
             {connected && !connecting ? (
               <span className="pill ok">Connected</span>
             ) : (
-              <button className="btn primary" onClick={onConnect} disabled={connecting || dirty} aria-busy={connecting}>
-                {connecting ? <Spinner /> : null} Connect
-              </button>
+              <>
+                <button type="button" className="btn primary" onClick={onConnect} disabled={connecting || dirty} aria-busy={connecting}>
+                  {connecting ? <Spinner /> : null} Connect
+                </button>
+                {connecting && onStopConnect && <button type="button" className="btn icon ghost"
+                  aria-label="Stop connecting" title="Stop connecting" onClick={onStopConnect}>
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                    <rect x="4" y="4" width="8" height="8" rx="1" />
+                  </svg>
+                </button>}
+              </>
             )}
           </>
         )}
@@ -921,9 +932,7 @@ function ProfileEditor({
         <select id="query-alert-level" className="select" value={queryAlertLevel(p)} onChange={(event) => {
           if (isQueryAlertLevel(event.target.value)) set('queryAlertLevel', event.target.value);
         }}>
-          <option value="none">No alerts</option>
-          <option value="writes">Alert on CREATE, INSERT, UPDATE and DELETE</option>
-          <option value="all">Alert on all queries</option>
+          {QUERY_ALERT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select>
         <span className="help">Applies to SQL queries run from this connection.</span>
 

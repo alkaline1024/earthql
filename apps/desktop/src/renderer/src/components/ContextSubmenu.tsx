@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-export function ContextSubmenu({ label, disabled, children }: { label: string; disabled?: boolean; children: ReactNode }) {
+export function ContextSubmenu({ label, icon, disabled, fitContent, children }: { label: string; icon?: ReactNode; disabled?: boolean; fitContent?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -23,8 +23,9 @@ export function ContextSubmenu({ label, disabled, children }: { label: string; d
       if ((e.key === 'ArrowLeft' || e.key === 'Escape') && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); trigger.current?.focus(); }
     }}>
     <button ref={trigger} role="menuitem" disabled={disabled} aria-haspopup="menu" aria-expanded={open}
-      onClick={() => setOpen(!open)}>{label}<span aria-hidden="true" style={{ float: 'right' }}>›</span></button>
-    {open && <div className="conn-submenu" ref={submenu} style={{ ...position, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }} role="menu" aria-label={label}>{children}</div>}
+      className={icon ? 'context-action-menuitem' : undefined}
+      onClick={() => setOpen(true)}>{icon ? <span className="context-menu-label">{icon}<span>{label}</span></span> : label}<span aria-hidden="true" style={{ float: 'right' }}>›</span></button>
+    {open && <div className={`conn-submenu${fitContent ? ' fit-content' : ''}`} ref={submenu} style={{ ...position, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }} role="menu" aria-label={label}>{children}</div>}
   </div>;
 }
 

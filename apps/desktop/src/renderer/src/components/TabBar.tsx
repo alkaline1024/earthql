@@ -1,12 +1,13 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type DragEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type DragEvent, type ReactNode } from 'react';
 import { describePath } from '@earthql/core';
-import { connectionName, profileOf, useApp, type PaneId, type Tab } from '../store';
+import { connectionName, profileOf, tabsForConnection, useApp, type PaneId, type Tab } from '../store';
 import { TAB_GROUP_COLORS, type TabGroup } from '../tab-groups';
 import { SaveIndicator } from './SaveIndicator';
 import { hasUnsavedChanges } from '../unsaved-changes';
+import { ContextMenuIcon, ContextMenuItem } from './ContextMenuItem';
 import { ContextSubmenu } from './ContextSubmenu';
 import { Modal } from './common';
-import { Kbd, useShortcuts } from './Shortcut';
+import { useShortcuts } from './Shortcut';
 import { ObjectIcon } from './ObjectIcon';
 import { tabInsertionTarget } from '../tab-drop';
 
@@ -35,7 +36,7 @@ interface DropTarget {
   after: boolean;
 }
 
-export function TabBar({ pane = 'main' }: { pane?: PaneId }) {
+export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titlebarControl?: ReactNode }) {
   const sc = useShortcuts();
   const {
     tabs: allTabs, activeTabId: globalActiveTabId, activeProfileId, activateTab, closeTab, closeTabs, newSqlTab: createSqlTab, refreshTab, renameTab,
@@ -43,7 +44,7 @@ export function TabBar({ pane = 'main' }: { pane?: PaneId }) {
     tabGroups, moveTab, moveTabsToGroup, createTabGroup, renameTabGroup, setTabGroupColor, toggleTabGroupCollapsed, removeTabGroup,
     openSplit,
   } = useApp();
-  const tabs = allTabs.filter((tab) => pane === 'split' ? splitPane?.tabIds.includes(tab.id) : !splitPane?.tabIds.includes(tab.id));
+  const tabs = tabsForConnection({ tabs: allTabs, activeProfileId }).filter((tab) => pane === 'split' ? splitPane?.tabIds.includes(tab.id) : !splitPane?.tabIds.includes(tab.id));
   const activeTabId = pane === 'split' ? splitPane?.tabId : splitPane ? splitPane.mainTabId : globalActiveTabId;
   function newSqlTab(profileId: string) { focusPane(pane); createSqlTab(profileId); }
   const unsavedStructureTabs = useApp((s) => s.unsavedStructureTabs);
@@ -306,7 +307,9 @@ export function TabBar({ pane = 'main' }: { pane?: PaneId }) {
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    const root = (event.target as HTMLElement).closest('[role="menu"]') ?? event.currentTarget;
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+      .filter((button) => button.closest('[role="menu"]') === root);
     const index = buttons.findIndex((button) => button === document.activeElement);
     if (event.key === 'Home') buttons[0]?.focus();
     else if (event.key === 'End') buttons.at(-1)?.focus();
@@ -423,6 +426,7 @@ export function TabBar({ pane = 'main' }: { pane?: PaneId }) {
             dragSlots.current = null;
           }
         }}>
+        {titlebarControl}
         {activeProfileId && (
           <button
             type="button"
@@ -504,43 +508,41 @@ export function TabBar({ pane = 'main' }: { pane?: PaneId }) {
         <div className="tab-close-tooltip" aria-hidden="true" style={{ left: closeTip.x, top: closeTip.y }}>{sc.hint('Close', 'close-tab')}</div>
       )}
       {menu && (
-        <div className="tab-context-menu" ref={menuRef} role="menu" aria-label="Tab actions" onKeyDown={onMenuKey}>
+        <div className="tab-context-menu tab-actions-menu" ref={menuRef} role="menu" aria-label="Tab actions" onKeyDown={onMenuKey}>
           {menuGroup && (
             <>
-              <button type="button" role="menuitem" onClick={() => invoke(() => openGroupEditor({ id: menuGroup.id, name: menuGroup.name, color: menuGroup.color, ids: [] }))}>
-                Rename Group…
-              </button>
-              <button type="button" role="menuitem" onClick={() => invoke(() => removeTabGroup(menuGroup.id))}>Remove Group (keep tabs)</button>
+              <ContextMenuItem icon="edit" label="Rename Group…"
+                onClick={() => invoke(() => openGroupEditor({ id: menuGroup.id, name: menuGroup.name, color: menuGroup.color, ids: [] }))} />
+              <ContextMenuItem icon="removeGroup" label="Remove Group (keep tabs)" onClick={() => invoke(() => removeTabGroup(menuGroup.id))} />
               <div className="conn-menu-separator" role="separator" />
             </>
           )}
-          <button type="button" role="menuitem" disabled={!profileId} onClick={() => invoke(() => { if (profileId) newSqlTab(profileId); })}>
-            <span>＋ New SQL Query</span><Kbd id="new-sql-tab" />
-          </button>
+          <ContextMenuItem icon="create" label="New SQL Query" shortcut="new-sql-tab" disabled={!profileId}
+            onClick={() => invoke(() => { if (profileId) newSqlTab(profileId); })} />
           {target && (
             <>
               <div className="conn-menu-separator" role="separator" />
-              <button type="button" role="menuitem" onClick={() => invoke(() => refreshTab(target.id))}><span>Refresh</span><Kbd id="refresh" /></button>
-              <button type="button" role="menuitem" onClick={() => invoke(() => setRename({ id: target.id, title: tabTitle(target) }))}>Rename Tab</button>
-              <ContextSubmenu label="Add to Group">
-                <button type="button" role="menuitem" onClick={() => invoke(() => moveTabsToGroup([target.id], null))}>Ungrouped</button>
+              <ContextMenuItem icon="refresh" label="Refresh" shortcut="refresh" onClick={() => invoke(() => refreshTab(target.id))} />
+              <ContextMenuItem icon="edit" label="Rename Tab" onClick={() => invoke(() => setRename({ id: target.id, title: tabTitle(target) }))} />
+              <ContextSubmenu label="Add to Group" icon={<ContextMenuIcon name="addGroup" />}>
+                <ContextMenuItem icon="removeGroup" label="Ungrouped" onClick={() => invoke(() => moveTabsToGroup([target.id], null))} />
                 {tabGroups.map((group) => (
-                  <button type="button" key={group.id} role="menuitem" onClick={() => invoke(() => moveTabsToGroup([target.id], group.id))}>{group.name}</button>
+                  <ContextMenuItem icon="groups" key={group.id} label={group.name} onClick={() => invoke(() => moveTabsToGroup([target.id], group.id))} />
                 ))}
                 <div className="conn-menu-separator" role="separator" />
-                <button type="button" role="menuitem" onClick={() => invoke(() => openGroupEditor({ name: '', color: TAB_GROUP_COLORS[0], ids: [target.id] }))}>New Group…</button>
+                <ContextMenuItem icon="create" label="New Group…"
+                  onClick={() => invoke(() => openGroupEditor({ name: '', color: TAB_GROUP_COLORS[0], ids: [target.id] }))} />
               </ContextSubmenu>
               <div className="conn-menu-separator" role="separator" />
-              <button type="button" role="menuitem" onClick={() => invoke(() => openSplit(target.id, 'left'))}><span>Split Left</span><Kbd id="split-left" /></button>
-              <button type="button" role="menuitem" onClick={() => invoke(() => openSplit(target.id, 'right'))}><span>Split Right</span><Kbd id="split-right" /></button>
-              <button type="button" role="menuitem" onClick={() => invoke(() => openSplit(target.id, 'up'))}><span>Split Up</span><Kbd id="split-up" /></button>
-              <button type="button" role="menuitem" onClick={() => invoke(() => openSplit(target.id, 'down'))}><span>Split Down</span><Kbd id="split-down" /></button>
+              <ContextMenuItem icon="splitLeft" label="Split Left" shortcut="split-left" onClick={() => invoke(() => openSplit(target.id, 'left'))} />
+              <ContextMenuItem icon="splitRight" label="Split Right" shortcut="split-right" onClick={() => invoke(() => openSplit(target.id, 'right'))} />
+              <ContextMenuItem icon="splitUp" label="Split Up" shortcut="split-up" onClick={() => invoke(() => openSplit(target.id, 'up'))} />
+              <ContextMenuItem icon="splitDown" label="Split Down" shortcut="split-down" onClick={() => invoke(() => openSplit(target.id, 'down'))} />
               <div className="conn-menu-separator" role="separator" />
-              <button type="button" role="menuitem" onClick={() => invoke(() => closeTab(target.id))}><span>Close Tab</span><Kbd id="close-tab" /></button>
-              <button type="button" role="menuitem" disabled={tabs.length < 2} onClick={() => invoke(() => closeTabs(tabs.filter((tab) => tab.id !== target.id).map((tab) => tab.id), target.id))}>
-                <span>Close Other Tabs</span><Kbd id="close-other-tabs" />
-              </button>
-              <button type="button" role="menuitem" onClick={() => invoke(() => closeTabs(tabs.map((tab) => tab.id)))}><span>Close All</span><Kbd id="close-all-tabs" /></button>
+              <ContextMenuItem icon="close" label="Close Tab" shortcut="close-tab" onClick={() => invoke(() => closeTab(target.id))} />
+              <ContextMenuItem icon="closeOthers" label="Close Other Tabs" shortcut="close-other-tabs" disabled={tabs.length < 2}
+                onClick={() => invoke(() => closeTabs(tabs.filter((tab) => tab.id !== target.id).map((tab) => tab.id), target.id))} />
+              <ContextMenuItem icon="closeAll" label="Close All" shortcut="close-all-tabs" onClick={() => invoke(() => closeTabs(tabs.map((tab) => tab.id)))} />
             </>
           )}
         </div>

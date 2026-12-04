@@ -1,62 +1,140 @@
 {
+  "0.4.0": {
+    "th": {
+      "highlights": [
+        "บันทึกและเปิด Workspaces กลับมาทำงานต่อได้ โดยคืนแท็บ กลุ่มแท็บ หน้าจอแบบแบ่ง และร่าง SQL พร้อมเลือกได้ว่าจะเปิด workspace ไหนเมื่อเริ่มแอป",
+        "ปรับโฉม ER Diagram ให้จัดวางตารางและเส้นความสัมพันธ์ได้ เปิดในหน้าต่างแยก และส่งออกทั้งแผนภาพเป็น PNG ได้",
+        "นำ Schema Compare ออกจากเมนูการเชื่อมต่อ"
+      ],
+      "features": [
+        "ย้อนหรือทำซ้ำการแก้เซลล์ และเรียกคืนการเปลี่ยนแปลงที่บันทึกแล้วจากตารางข้อมูลที่รองรับ",
+        "กด ⌘ ค้างแล้วคลิกชื่อตารางใน SQL เพื่อเปิดตาราง และใช้คำแนะนำชื่อคอลัมน์จากตารางที่อ้างถึง"
+      ],
+      "improvements": [
+        "แยกแท็บตามการเชื่อมต่อ และจำจำนวนแถวที่จำกัดไว้สำหรับแต่ละแท็บ SQL",
+        "เปิดอ่าน release notes ของเวอร์ชันก่อนหน้าได้จากหน้าต่างมีอะไรใหม่"
+      ],
+      "fixes": [
+        "ปรับการอ่าน SQL ที่มีคอมเมนต์แบบบล็อก เพื่อให้การแยกคำสั่งและคำเตือนคำสั่งเขียนข้อมูลทำงานแม่นยำขึ้น"
+      ]
+    },
+    "en": {
+      "highlights": [
+        "Save and reopen workspaces with their tabs, tab groups, split panels, and SQL drafts. Choose which workspace to open on startup.",
+        "Arrange tables and relationship lines in the redesigned ER Diagram, open it in a separate window, or export the full diagram as a PNG.",
+        "Schema Compare has been removed from the connection menu."
+      ],
+      "features": [
+        "Undo or redo cell edits and restore previously saved changes in supported data grids.",
+        "Hold ⌘ and click a table name in SQL to open it, and get column suggestions from referenced tables."
+      ],
+      "improvements": [
+        "Keep tabs separate by connection and remember the row limit per SQL tab.",
+        "Browse release notes for older versions from What’s New."
+      ],
+      "fixes": [
+        "Improved SQL block-comment parsing so statement splitting and write warnings handle commented SQL more accurately."
+      ]
+    }
+  },
   "0.3.4": {
-    "th": [
-      "ลิงก์ดาวน์โหลดล่าสุดคงที่ที่ releases/latest/download/EarthQL.arm64-mac.dmg ใช้ติดตั้งเวอร์ชันล่าสุดได้เสมอ"
-    ],
-    "en": [
-      "A stable latest-download link, releases/latest/download/EarthQL.arm64-mac.dmg, now always installs the newest version."
-    ]
+    "th": {
+      "improvements": [
+        "ลิงก์ดาวน์โหลดล่าสุดคงที่ที่ releases/latest/download/EarthQL.arm64-mac.dmg ใช้ติดตั้งเวอร์ชันล่าสุดได้เสมอ"
+      ]
+    },
+    "en": {
+      "improvements": [
+        "A stable latest-download link, releases/latest/download/EarthQL.arm64-mac.dmg, now always installs the newest version."
+      ]
+    }
   },
   "0.3.3": {
-    "th": [
-      "นำเข้าไฟล์ SQL ขนาดใหญ่แบบสตรีม รองรับไฟล์ .sql และ GZIP พร้อมแถบความคืบหน้า",
-      "สั่งนำเข้าให้ทำงานเบื้องหลังได้ด้วยปุ่ม Run in Background และหยุดการนำเข้าได้ทุกเมื่อ",
-      "การนำเข้า MySQL ที่เป็นข้อมูลล้วนทำงานเป็นธุรกรรมเดียว หากเกิดข้อผิดพลาดหรือยกเลิกก่อนคอมมิต ระบบจะย้อนการเปลี่ยนแปลงทั้งหมด",
-      "เมื่อนำเข้าดัมพ์ MySQL ระบบจะแทนชื่อฐานข้อมูลต้นทางด้วยฐานข้อมูลที่เลือก และแจ้งให้ทราบก่อนนำเข้า",
-      "ส่งออกตาราง MySQL ที่อ้างอิงตัวเองโดยเรียงแถวตามความสัมพันธ์ เพื่อให้นำเข้ากลับได้โดยไม่ผิดข้อจำกัด",
-      "แสดงขีดจำกัดขนาดไฟล์ CSV และ JSON ในหน้าต่างนำเข้า และปรับปรุงการแยกคำสั่ง SQL ให้แม่นยำขึ้น"
-    ],
-    "en": [
-      "Import large SQL files by streaming. Both .sql and GZIP files are supported, with a progress bar.",
-      "Send an import to the background with Run in Background, and stop it at any time.",
-      "Data-only MySQL imports run in a single transaction. An error or cancellation before commit rolls everything back.",
-      "When importing a MySQL dump, references to the source database are rewritten to the selected database, and you are told before the import starts.",
-      "Exporting MySQL tables that reference themselves now orders rows by their relationships, so the file imports back without constraint errors.",
-      "The import dialog shows the CSV and JSON size limit, and SQL statement splitting is more accurate."
-    ]
+    "th": {
+      "features": [
+        "นำเข้าไฟล์ SQL ขนาดใหญ่แบบสตรีม รองรับไฟล์ .sql และ GZIP พร้อมแถบความคืบหน้า",
+        "สั่งนำเข้าให้ทำงานเบื้องหลังได้ด้วยปุ่ม Run in Background และหยุดการนำเข้าได้ทุกเมื่อ"
+      ],
+      "improvements": [
+        "การนำเข้า MySQL ที่เป็นข้อมูลล้วนทำงานเป็นธุรกรรมเดียว หากเกิดข้อผิดพลาดหรือยกเลิกก่อนคอมมิต ระบบจะย้อนการเปลี่ยนแปลงทั้งหมด",
+        "เมื่อนำเข้าดัมพ์ MySQL ระบบจะแทนชื่อฐานข้อมูลต้นทางด้วยฐานข้อมูลที่เลือก และแจ้งให้ทราบก่อนนำเข้า",
+        "แสดงขีดจำกัดขนาดไฟล์ CSV และ JSON ในหน้าต่างนำเข้า และปรับปรุงการแยกคำสั่ง SQL ให้แม่นยำขึ้น"
+      ],
+      "fixes": [
+        "ส่งออกตาราง MySQL ที่อ้างอิงตัวเองโดยเรียงแถวตามความสัมพันธ์ เพื่อให้นำเข้ากลับได้โดยไม่ผิดข้อจำกัด"
+      ]
+    },
+    "en": {
+      "features": [
+        "Import large SQL files by streaming. Both .sql and GZIP files are supported, with a progress bar.",
+        "Send an import to the background with Run in Background, and stop it at any time."
+      ],
+      "improvements": [
+        "Data-only MySQL imports run in a single transaction. An error or cancellation before commit rolls everything back.",
+        "When importing a MySQL dump, references to the source database are rewritten to the selected database, and you are told before the import starts.",
+        "The import dialog shows the CSV and JSON size limit, and SQL statement splitting is more accurate."
+      ],
+      "fixes": [
+        "Exporting MySQL tables that reference themselves now orders rows by their relationships, so the file imports back without constraint errors."
+      ]
+    }
   },
   "0.3.2": {
-    "th": [
-      "หน้าต่างมีอะไรใหม่แสดงเมื่อเปิดเวอร์ชันใหม่ครั้งแรก และเปิดดูอีกครั้งได้จากเลขเวอร์ชันในหน้า Connections หรือแถบด้านล่าง เลือกภาษาไทยหรืออังกฤษได้",
-      "เปิดหน้าต่าง Keychain จากแถบด้านล่างเพื่อตรวจสิทธิ์เข้าถึงข้อมูลรับรองของการเชื่อมต่อที่บันทึกไว้บน macOS",
-      "แก้ไขข้อมูล JSON ในหน้าต่างแยกพร้อมตรวจความถูกต้องของ JSON ก่อนนำการแก้ไขไปใช้",
-      "ดูสถานะการบันทึกจากแท็บและรายการตาราง พร้อมเก็บตำแหน่งการเลื่อนในตารางหลังบันทึก",
-      "เปิดช่องค้นหาตารางและวิวจากคีย์ลัด และปรับการเลือกตัวกรองให้ใช้ช่องที่ยังว่างอยู่ได้",
-      "แก้ตัวหมุนสถานะให้ทำงานระหว่างโหลดและบันทึก แม้เปิด Reduce Motion"
-    ],
-    "en": [
-      "See what changed on the first launch of a new version. Click the version number on the Connections screen or in the footer to reopen the notes in Thai or English.",
-      "Open Keychain from the footer to check access to credentials for saved connections on macOS.",
-      "Edit JSON in a dedicated dialog that validates the text before staging your change.",
-      "See save progress in tabs and the table list. The data grid keeps its scroll position after saving.",
-      "Use a keyboard shortcut to focus the tables and views filter, and reuse empty table filters when adding a condition.",
-      "Loading and saving spinners now rotate even when Reduce Motion is enabled."
-    ]
+    "th": {
+      "features": [
+        "หน้าต่างมีอะไรใหม่แสดงเมื่อเปิดเวอร์ชันใหม่ครั้งแรก และเปิดดูอีกครั้งได้จากเลขเวอร์ชันในหน้า Connections หรือแถบด้านล่าง เลือกภาษาไทยหรืออังกฤษได้",
+        "เปิดหน้าต่าง Keychain จากแถบด้านล่างเพื่อตรวจสิทธิ์เข้าถึงข้อมูลรับรองของการเชื่อมต่อที่บันทึกไว้บน macOS",
+        "แก้ไขข้อมูล JSON ในหน้าต่างแยกพร้อมตรวจความถูกต้องของ JSON ก่อนนำการแก้ไขไปใช้"
+      ],
+      "improvements": [
+        "ดูสถานะการบันทึกจากแท็บและรายการตาราง พร้อมเก็บตำแหน่งการเลื่อนในตารางหลังบันทึก",
+        "เปิดช่องค้นหาตารางและวิวจากคีย์ลัด และปรับการเลือกตัวกรองให้ใช้ช่องที่ยังว่างอยู่ได้"
+      ],
+      "fixes": [
+        "แก้ตัวหมุนสถานะให้ทำงานระหว่างโหลดและบันทึก แม้เปิด Reduce Motion"
+      ]
+    },
+    "en": {
+      "features": [
+        "See what changed on the first launch of a new version. Click the version number on the Connections screen or in the footer to reopen the notes in Thai or English.",
+        "Open Keychain from the footer to check access to credentials for saved connections on macOS.",
+        "Edit JSON in a dedicated dialog that validates the text before staging your change."
+      ],
+      "improvements": [
+        "See save progress in tabs and the table list. The data grid keeps its scroll position after saving.",
+        "Use a keyboard shortcut to focus the tables and views filter, and reuse empty table filters when adding a condition."
+      ],
+      "fixes": [
+        "Loading and saving spinners now rotate even when Reduce Motion is enabled."
+      ]
+    }
   },
   "0.3.1": {
-    "th": [
-      "เปิดดูหลายตารางได้ในแท็บตัวอย่างเดียว เมื่อแก้ไขข้อมูลหรือเปลี่ยนชื่อแท็บ ระบบจะเก็บแท็บนั้นไว้",
-      "ปิดแท็บอื่นทั้งหมดได้โดยเก็บแท็บที่ใช้งานอยู่ไว้",
-      "เลื่อนไปเซลล์ถัดไปหรือก่อนหน้าได้ระหว่างแก้ไขข้อมูลในตาราง",
-      "เริ่มสร้างตัวกรองจากคอลัมน์ที่เลือกอยู่ในตารางข้อมูลได้",
-      "EarthQL จะจำว่าคุณปิดข้อความขอสิทธิ์เข้าถึง Keychain หลังอัปเดตแล้ว"
-    ],
-    "en": [
-      "Reuse a preview tab while browsing tables. Editing or renaming the tab keeps it open.",
-      "Close all other tabs while keeping the active tab open.",
-      "Move forward and backward between cells without leaving table editing.",
-      "Start a table filter from the column currently selected in the data grid.",
-      "EarthQL remembers when you dismiss the post-update Keychain prompt."
-    ]
+    "th": {
+      "features": [
+        "เปิดดูหลายตารางได้ในแท็บตัวอย่างเดียว เมื่อแก้ไขข้อมูลหรือเปลี่ยนชื่อแท็บ ระบบจะเก็บแท็บนั้นไว้",
+        "ปิดแท็บอื่นทั้งหมดได้โดยเก็บแท็บที่ใช้งานอยู่ไว้"
+      ],
+      "improvements": [
+        "เลื่อนไปเซลล์ถัดไปหรือก่อนหน้าได้ระหว่างแก้ไขข้อมูลในตาราง",
+        "เริ่มสร้างตัวกรองจากคอลัมน์ที่เลือกอยู่ในตารางข้อมูลได้"
+      ],
+      "fixes": [
+        "EarthQL จะจำว่าคุณปิดข้อความขอสิทธิ์เข้าถึง Keychain หลังอัปเดตแล้ว"
+      ]
+    },
+    "en": {
+      "features": [
+        "Reuse a preview tab while browsing tables. Editing or renaming the tab keeps it open.",
+        "Close all other tabs while keeping the active tab open."
+      ],
+      "improvements": [
+        "Move forward and backward between cells without leaving table editing.",
+        "Start a table filter from the column currently selected in the data grid."
+      ],
+      "fixes": [
+        "EarthQL remembers when you dismiss the post-update Keychain prompt."
+      ]
+    }
   }
 }

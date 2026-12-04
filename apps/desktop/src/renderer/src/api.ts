@@ -22,6 +22,12 @@ async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
 
 export const api: EarthQLApi = {
   platform: bridge.platform,
+  saveDiagramPng: (data) => call('diagram:savePng', data),
+  openDiagramPng: (path) => call('diagram:openPng', path),
+  openDiagramWindow: (state) => call('diagram:openWindow', state),
+  diagramWindowState: () => call('diagram:windowState'),
+  diagramWindowReady: () => call('diagram:windowReady'),
+  closeDiagramWindow: () => call('diagram:closeWindow'),
   revealFile: (path) => call('files:reveal', path),
   backup: {
     save: (settings) => call('backup:save', settings),
@@ -30,6 +36,7 @@ export const api: EarthQLApi = {
   },
   updates: {
     status: () => call('updates:status'),
+    check: () => call('updates:check'),
     install: () => call('updates:install'),
     onStatus: (cb) => bridge.on('updates:status', cb as any),
   },
@@ -44,6 +51,7 @@ export const api: EarthQLApi = {
     postUpdateKeychain: () => call('profiles:postUpdateKeychain'),
     dismissPostUpdateKeychain: () => call('profiles:dismissPostUpdateKeychain'),
     authorizeKeychain: (id) => call('profiles:authorizeKeychain', id),
+    setQueryAlertLevel: (id, level) => call('profiles:setQueryAlertLevel', id, level),
     setDefaultDatabase: (id, database) => call('profiles:setDefaultDatabase', id, database),
     list: () => call('profiles:list'),
     importTablePlus: (password) => call('profiles:importTablePlus', password),
@@ -54,10 +62,11 @@ export const api: EarthQLApi = {
     databases: (p, s) => call('profiles:databases', p, s),
   },
   connection: {
-    open: (id) => call('connection:open', id),
+    open: (id, scoped) => scoped ? call('connection:open', id, scoped) : call('connection:open', id),
     openSeparate: (id, name) => call('connection:openSeparate', id, name),
     reconnect: (id) => call('connection:reconnect', id),
     test: (id) => call('connection:test', id),
+    cancelOpen: (id) => call('connection:cancelOpen', id),
     close: (id) => call('connection:close', id),
     closeProfile: (id) => call('connection:closeProfile', id),
   },

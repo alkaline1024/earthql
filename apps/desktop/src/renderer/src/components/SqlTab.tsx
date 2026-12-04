@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { QueryLibrary } from './QueryLibrary';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   isReadOnlyStatement,
   cellToText,
@@ -9,10 +9,12 @@ import {
   type CompletionSchema,
   type ErrorInfo,
   type ExecContext,
+  type ObjectPath,
   type QueryPhase,
   type StatementResult,
   type TreeNode,
 } from '@earthql/core';
+import { effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
 import type { RunResponse } from '../../../shared/api';
 import { api, errorInfo, uid } from '../api';
 import { LIMITS, NO_LIMIT, noteError, profileOf, useApp } from '../store';
@@ -48,6 +50,7 @@ export function SqlTab({
   tabId,
   profileId,
   initialSql,
+  rowLimit,
   context,
   active,
   refreshVersion = 0,
@@ -55,6 +58,7 @@ export function SqlTab({
   tabId: string;
   profileId: string;
   initialSql: string;
+  rowLimit?: number;
   context: ExecContext;
   active: boolean;
   refreshVersion?: number;
@@ -68,9 +72,15 @@ export function SqlTab({
   const openSplit = useApp((s) => s.openSplit);
   const sc = useShortcuts();
   const editor = useRef<SqlEditorHandle | null>(null);
-  const [ctx, setCtx] = useState<ExecContext>(context);
-  const [limit, setLimit] = useState(() => useApp.getState().defaultRowLimit);
+  const ctx = context;
+  const defaultRowLimit = useApp((s) => s.defaultRowLimit);
+  const [fallbackRowLimit] = useState(defaultRowLimit);
+  const limit = rowLimit ?? fallbackRowLimit;
+  const setSqlDraft = useApp((s) => s.setSqlDraft);
+  const setCtx = (context: ExecContext) => setSqlDraft(tabId, { context });
+  const setLimit = (rowLimit: number) => setSqlDraft(tabId, { rowLimit });
   const [schema, setSchema] = useState<CompletionSchema | null>(null);
+  const columnLookups = useRef(new Map<string, Promise<string[]>>());
   const [run, setRun] = useState<RunState | null>(null);
   const [response, setResponse] = useState<RunResponse | null>(null);
   const [results, setResults] = useState<StatementResult[]>([]);
@@ -86,6 +96,9 @@ export function SqlTab({
   const [saving, setSaving] = useState<{ name: string; id?: string } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [editorHeight, setEditorHeight] = useState<number | null>(null);
+  const [resultsCollapsed, setResultsCollapsed] = useState(false);
+  const resultsId = useId();
+  const resultFooter = useRef<HTMLDivElement>(null);
   const splitRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const runRef = useRef<RunState | null>(null);
@@ -95,6 +108,8 @@ export function SqlTab({
   // Autocomplete schema for this tab's connection and context.
   useEffect(() => {
     let alive = true;
+    setSchema(null);
+    columnLookups.current.clear();
     api.meta
       .completion(profileId, ctx)
       .then((s) => alive && setSchema(s))
@@ -146,6 +161,7 @@ export function SqlTab({
     closeCursors(results);
     setLastRunMode(mode);
     const runId = uid();
+    useApp.getState().setWorkspaceOperation(runId, true);
     setRun({ runId, started: Date.now(), phase: 'connecting', statementIndex: 0, statements, cancel: 'none' });
     setRunError(null);
     try {
@@ -166,6 +182,7 @@ export function SqlTab({
       setResults([]);
       setResponse(null);
     } finally {
+      useApp.getState().setWorkspaceOperation(runId, false);
       setRun(null);
       setHistoryVersion((v) => v + 1);
     }
@@ -185,16 +202,16 @@ export function SqlTab({
     useApp.getState().setSidebarSection('queries');
   }, [savedId, profileId]);
 
-  const beautify = useCallback((scope: 'default' | 'selection' | 'all') => {
+  const beautify = useCallback((scope: 'selection' | 'all' = 'all') => {
     if (!profile || !editor.current) return;
+    const text = editor.current.getText();
+    const range = scope === 'selection' ? editor.current.getSelectionRange() : { from: 0, to: text.length };
+    if (!range) return;
+    const sql = text.slice(range.from, range.to);
+    if (!sql.trim()) return;
     try {
-      const range = scope !== 'all' ? editor.current.getSelectionRange() : null;
-      if (range) {
-        const selected = editor.current.getText().slice(range.from, range.to);
-        editor.current.replaceRange(range.from, range.to, formatSql(selected, profile.driver, beautifyUppercase));
-      } else {
-        editor.current.setText(formatSql(editor.current.getText(), profile.driver, beautifyUppercase));
-      }
+      const formatted = formatSql(sql, profile.driver, beautifyUppercase);
+      if (formatted !== sql) editor.current.replaceRange(range.from, range.to, formatted);
     } catch (e) {
       toast('error', `Could not format this SQL: ${errorInfo(e).message}`);
     }
@@ -232,11 +249,49 @@ export function SqlTab({
       if (cmd === 'run-all') void execute('all');
       if (cmd === 'cancel') void cancel();
       if (cmd === 'save') saveQuery();
-      if (cmd === 'beautify') beautify('default');
+      if (cmd === 'beautify' && !run && !document.querySelector('[aria-modal="true"]')) beautify();
       if (cmd === 'uglify') uglify('default');
       if (cmd === 'save-sql-file') void saveSqlFile();
     });
-  }, [active, execute, cancel, saveQuery, beautify, uglify, saveSqlFile, sqlRunDefault]);
+  }, [active, execute, cancel, saveQuery, beautify, uglify, saveSqlFile, sqlRunDefault, run]);
+
+  useEffect(() => {
+    if (!active || run) return;
+    const onBeautifyShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || document.querySelector('[aria-modal="true"]') ||
+        !matchesAccelerator(event, effectiveAccelerator('beautify', sc.overrides))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) beautify();
+    };
+    window.addEventListener('keydown', onBeautifyShortcut, true);
+    return () => window.removeEventListener('keydown', onBeautifyShortcut, true);
+  }, [active, beautify, run, sc.overrides]);
+
+  const loadTableColumns = useCallback((object: ObjectPath) => {
+    const key = JSON.stringify(object);
+    const lookups = columnLookups.current;
+    const existing = lookups.get(key);
+    if (existing) return existing;
+    const pending = api.meta.structure(profileId, object).then(({ columns }) => columns.map(({ name }) => name)).catch(() => []);
+    if (lookups.size >= 100) {
+      const first = lookups.keys().next().value;
+      if (first !== undefined) lookups.delete(first);
+    }
+    lookups.set(key, pending);
+    return pending;
+  }, [profileId]);
+
+  async function openTableFromEditor(object: ObjectPath) {
+    try {
+      const { kind } = await api.meta.structure(profileId, object);
+      const state = useApp.getState();
+      if (!state.connections[profileId] || !state.tabs.some((tab) => tab.id === tabId && tab.profileId === profileId)) return;
+      state.openTab({ kind: 'table', profileId, object, objectKind: kind, initialView: 'data', preview: false }, true);
+    } catch (error) {
+      toast('error', errorInfo(error).message);
+    }
+  }
 
   async function loadMore(r: StatementResult) {
     if (!r.cursorId) return;
@@ -265,28 +320,21 @@ export function SqlTab({
     <>
       <ContextBar profileId={profileId} target={<ContextPicker profileId={profileId} ctx={ctx} onChange={setCtx} />} kindLabel="SQL"
         connectionDisabled={!!run || loadingMore || !!exporting || !!saving}
-        onConnectionChange={(nextId) => {
-          const state = useApp.getState();
-          const connection = state.connections[nextId];
-          if (nextId === profileId || connection?.status !== 'connected') return;
-          const sql = editor.current?.getText() ?? initialSql;
-          useApp.setState({
-            tabs: state.tabs.map((tab) => tab.id === tabId && tab.kind === 'sql'
-              ? { ...tab, profileId: nextId, initialSql: sql, context: connection.defaultContext }
-              : tab),
-            ...(state.activeTabId === tabId ? { activeProfileId: nextId } : {}),
-          });
-        }} />
+        onConnectionChange={(nextId) => useApp.getState().moveSqlTab(tabId, nextId)} />
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <div className="sql-split" ref={splitRef}>
-          <div style={{ height: editorHeight ?? '40%', minHeight: 90, display: 'flex', flexDirection: 'column' }}>
+          <div className="sql-editor-pane" style={{ flex: resultsCollapsed ? '1 1 0' : undefined, height: resultsCollapsed ? undefined : editorHeight ?? '40%' }}>
             <SqlEditor
               driver={profile.driver}
               initial={initialSql}
+              onChange={(initialSql) => setSqlDraft(tabId, { initialSql })}
               schema={schema}
+              context={{ ...ctx, schema: ctx.schema ?? (profile.driver === 'mysql' ? undefined : schema?.defaultNamespace) }}
+              onOpenTable={(object) => void openTableFromEditor(object)}
+              loadTableColumns={loadTableColumns}
               handleRef={editor}
               editorActions={{
-                onBeautify: () => beautify('default'),
+                onBeautify: () => beautify(),
                 onUglify: () => uglify('default'),
                 onSave: saveQuery,
                 onSplit: (side) => openSplit(tabId, side),
@@ -346,11 +394,12 @@ export function SqlTab({
                 </>
               )}
             </ToolbarDropdown>
-            <SplitButton label="Beautify" title={sc.hint('Format SQL', 'beautify')} menuLabel="Beautify options" disabled={!!run} onClick={() => beautify('default')}>
+            <SplitButton label="Beautify" title={sc.hint('Format SQL', 'beautify')} menuLabel="Beautify options" menuClassName="beautify-menu" disabled={!!run} onClick={() => beautify()}>
               {(close) => (
                 <>
                   <button type="button" role="menuitem" onClick={() => { beautify('selection'); close(); }}>Format Selection</button>
-                  <button type="button" role="menuitem" onClick={() => { beautify('all'); close(); }}>Format Entire Query</button>
+                  <button type="button" role="menuitem" aria-keyshortcuts={sc.aria('beautify')}
+                    onClick={() => { beautify('all'); close(); }}><span>Format Entire Query</span><Kbd id="beautify" /></button>
                   <div className="conn-menu-separator" role="separator" />
                   <button type="button" role="menuitem" onClick={() => { uglify('selection'); close(); }}>Uglify Selection</button>
                   <button type="button" role="menuitem" onClick={() => { uglify('all'); close(); }}><span>Uglify Entire Query</span><Kbd id="uglify" /></button>
@@ -368,22 +417,26 @@ export function SqlTab({
             )}
             {!run && response && <RunSummary response={response} results={results} />}
           </div>
-          <div
-            className="splitter"
-            onMouseDown={(e) => {
-              const top = splitRef.current!.getBoundingClientRect().top;
-              const toolbarH = toolbarRef.current?.offsetHeight ?? 0;
-              const move = (ev: MouseEvent) => setEditorHeight(Math.max(90, Math.min(ev.clientY - top - toolbarH, splitRef.current!.clientHeight - toolbarH - 120)));
-              const up = () => {
-                window.removeEventListener('mousemove', move);
-                window.removeEventListener('mouseup', up);
-              };
-              window.addEventListener('mousemove', move);
-              window.addEventListener('mouseup', up);
-              e.preventDefault();
+          <div className="splitter" role="separator" aria-label="Resize SQL results" aria-orientation="horizontal"
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              event.preventDefault();
+            }}
+            onPointerMove={(event) => {
+              if (!event.currentTarget.hasPointerCapture(event.pointerId) || !splitRef.current || !resultFooter.current) return;
+              const footerTop = resultFooter.current.getBoundingClientRect().top;
+              if (event.clientY >= footerTop - 10) {
+                setResultsCollapsed(true);
+                return;
+              }
+              const available = footerTop - splitRef.current.getBoundingClientRect().top - (toolbarRef.current?.offsetHeight ?? 0);
+              const desired = event.clientY - splitRef.current.getBoundingClientRect().top - (toolbarRef.current?.offsetHeight ?? 0);
+              setEditorHeight(Math.max(90, Math.min(desired, available - 120)));
+              setResultsCollapsed(false);
             }}
           />
-          <div className="results">
+          <div id={resultsId} className="results" hidden={resultsCollapsed}>
             {runError && (
               <div style={{ padding: 12 }}>
                 <ErrorView error={runError} onDismiss={() => setRunError(null)} />
@@ -424,13 +477,23 @@ export function SqlTab({
                 key={`${response?.runId}-${current.index}`}
                 result={current}
                 cancelOutcome={response?.cancel}
-                onLoadMore={() => void loadMore(current)}
-                loadingMore={loadingMore}
                 onExport={() => setExporting(current)}
                 onRefresh={() => void execute(lastRunMode)}
               />
               </>
             )}
+          </div>
+          <div ref={resultFooter} className="statusbar sql-result-footer">
+            <ResultFooter result={current} loadingMore={loadingMore} onLoadMore={() => { if (current) void loadMore(current); }}
+              onExport={() => { if (current?.columns) setExporting(current); }} />
+            <button type="button" className="btn small ghost icon" aria-controls={resultsId} aria-expanded={!resultsCollapsed}
+              aria-label={resultsCollapsed ? 'Show Result' : 'Hide Result'} title={resultsCollapsed ? 'Show Result' : 'Hide Result'}
+              onClick={() => setResultsCollapsed((collapsed) => !collapsed)}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+                <path d="M2 9.5h12" />
+              </svg>
+            </button>
           </div>
         </div>
         {active && selectedTabId === tabId && sidebarProfileId === profileId && sidebarSection !== 'items' && document.getElementById('sidebar-query-library') && createPortal(
@@ -520,15 +583,11 @@ function RunSummary({ response, results }: { response: RunResponse; results: Sta
 function ResultView({
   result,
   cancelOutcome,
-  onLoadMore,
-  loadingMore,
   onExport,
   onRefresh,
 }: {
   result: StatementResult;
   cancelOutcome?: RunResponse['cancel'];
-  onLoadMore: () => void;
-  loadingMore: boolean;
   onExport: () => void;
   onRefresh: () => void;
 }) {
@@ -564,15 +623,23 @@ function ResultView({
       </div>
     );
   }
-  const rows = result.rows ?? [];
-  return (
-    <>
-      <DataGrid columns={result.columns} rows={rows} emptyText="The query returned no rows." onRefresh={onRefresh} onExportPage={onExport} />
-      <div className="statusbar">
-        <span>{plural(rows.length, 'row')} loaded</span>
+  return <DataGrid columns={result.columns} rows={result.rows ?? []} emptyText="The query returned no rows." onRefresh={onRefresh} onExportPage={onExport} />;
+}
+
+function ResultFooter({ result, onLoadMore, loadingMore, onExport }: {
+  result?: StatementResult;
+  onLoadMore(): void;
+  loadingMore: boolean;
+  onExport(): void;
+}) {
+  const rowCount = result?.rows?.length ?? 0;
+  return <>
+    <div className="sql-result-info">
+      {result?.columns ? <>
+        <span>{plural(rowCount, 'row')} loaded</span>
         {result.hasMore ? (
           <span className="pill warn" title="The app stopped loading at the row limit; more rows exist.">
-            Limited to {rows.length.toLocaleString()} rows — more available
+            More available
           </span>
         ) : (
           <span className="pill">Complete result</span>
@@ -585,19 +652,18 @@ function ResultView({
           ) : (
             <span className="muted">Run this statement on its own to load more.</span>
           ))}
-        <span className="muted">{formatDuration(result.durationMs)}</span>
         {result.notices && result.notices.length > 0 && (
           <span className="muted" title={result.notices.join('\n')} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
             ⓘ {result.notices[0]}
           </span>
         )}
-        <span className="spacer" />
-        <button className="btn small" onClick={onExport}>
-          Export CSV…
-        </button>
-      </div>
-    </>
-  );
+      </> : <span className="muted">{
+        !result ? 'Result' : result.status !== 'ok' ? 'Query result' :
+          result.rowsAffected === undefined ? 'No rows returned' : `${plural(result.rowsAffected, 'row')} affected`
+      }</span>}
+    </div>
+    <button type="button" className="btn small" disabled={!result?.columns} onClick={onExport}>Export CSV…</button>
+  </>;
 }
 
 function ContextPicker({ profileId, ctx, onChange }: { profileId: string; ctx: ExecContext; onChange: (c: ExecContext) => void }) {

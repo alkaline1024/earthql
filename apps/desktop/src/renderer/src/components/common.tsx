@@ -12,19 +12,19 @@ export function DriverIcon({ driver, size = 18 }: { driver: DriverId; size?: num
   const m = DRIVER_META[driver];
   return (
     <span
+      className="driver-icon"
       title={DRIVER_LABELS[driver]}
       style={{
         width: size,
         height: size,
         borderRadius: Math.round(size / 4),
-        background: m.color,
-        color: 'white',
+        '--driver-color': m.color,
         fontSize: Math.round(size * 0.48),
         fontWeight: 700,
         display: 'inline-grid',
         placeItems: 'center',
         flexShrink: 0,
-      }}
+      } as CSSProperties}
     >
       {m.short}
     </span>

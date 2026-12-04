@@ -74,7 +74,7 @@ const keyOf = (o: ObjectPath) => JSON.stringify([o.catalog ?? '', o.database ?? 
 
 export class SessionManager {
   private live = new Map<string, Live>();
-  private opening = new Map<string, { profileId: string }>();
+  private opening = new Map<string, { profileId: string; abort: AbortController; committing: boolean; close?: () => Promise<void> }>();
   private runs = new Map<string, ScriptRun>();
   private cursors = new Map<string, OpenCursor>();
   private exports = new Map<string, { cancel: () => void }>();
@@ -101,9 +101,10 @@ export class SessionManager {
     return DRIVERS[profile.driver].connect(profile, secrets);
   }
 
-  async createManagedConnection(profile: ConnectionProfile, secrets: Secrets): Promise<{ conn: DriverConnection; close(): Promise<void> }> {
-    const tunnel = profile.ssh ? await openSshTunnel(profile) : undefined;
+  async createManagedConnection(profile: ConnectionProfile, secrets: Secrets, signal?: AbortSignal): Promise<{ conn: DriverConnection; close(): Promise<void> }> {
+    const tunnel = profile.ssh ? await openSshTunnel(profile, signal) : undefined;
     try {
+      signal?.throwIfAborted();
       const target = tunnel && profile.driver !== 'databricks'
         ? { ...profile, host: '127.0.0.1', port: tunnel.port, tls: { ...profile.tls, serverName: profile.tls.serverName || profile.host } }
         : profile;
@@ -115,8 +116,19 @@ export class SessionManager {
     }
   }
 
-  open(profileId: string): Promise<OpenConnection> {
-    return this.openSession(profileId, profileId);
+  open(profileId: string, scoped?: { sessionId: string; scope: ConnectionScope }): Promise<OpenConnection> {
+    if (!scoped) return this.openSession(profileId, profileId);
+    const { sessionId, scope } = scoped;
+    if (typeof sessionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(sessionId) ||
+      sessionId === profileId || loadProfiles().some(({ id }) => id === sessionId) ||
+      (scope?.kind !== 'database' && scope?.kind !== 'catalog') || typeof scope.name !== 'string' || !scope.name.trim()) {
+      throw makeError('config', 'This workspace connection could not be restored.');
+    }
+    const current = this.live.get(sessionId);
+    if (current && (current.profile.id !== profileId || current.scope?.kind !== scope.kind || current.scope.name !== scope.name)) {
+      throw makeError('config', 'This workspace connection belongs to another database or catalog.');
+    }
+    return this.openSession(sessionId, profileId, scope);
   }
 
   openSeparate(sessionId: string, name: string): Promise<OpenConnection> {
@@ -152,12 +164,15 @@ export class SessionManager {
     if (missing.length && profile.driver === 'databricks') {
       throw makeError('config', `No ${missing.join(', ')} is saved for this profile. Edit the profile to enter it.`);
     }
-    const ticket = { profileId };
+    const ticket = { profileId, abort: new AbortController(), committing: false, close: undefined as (() => Promise<void>) | undefined };
     this.opening.set(sessionId, ticket);
     let managed: Awaited<ReturnType<SessionManager['createManagedConnection']>> | undefined;
     try {
-      managed = await this.createManagedConnection(profile, secrets);
+      managed = await this.createManagedConnection(profile, secrets, ticket.abort.signal);
       const { conn } = managed;
+      const connection = managed;
+      let closing: Promise<void> | undefined;
+      ticket.close = () => closing ??= connection.close();
       if (this.opening.get(sessionId) !== ticket) throw makeError('cancelled', 'Opening the connection was cancelled.');
       const roots = await conn.listChildren(null);
       if (scope) {
@@ -166,23 +181,37 @@ export class SessionManager {
         if (scope.kind === 'catalog') await conn.listChildren(selected);
       }
       if (this.opening.get(sessionId) !== ticket) throw makeError('cancelled', 'Opening the connection was cancelled.');
+      ticket.committing = true;
       await this.closeLive(sessionId);
       if (this.opening.get(sessionId) !== ticket) throw makeError('cancelled', 'Opening the connection was cancelled.');
       this.live.set(sessionId, { profile, scope, secrets, conn, closeConnection: managed.close, structures: new Map() });
       return { sessionId, profileId, scope, capabilities: conn.capabilities(), defaultContext: conn.defaultContext() };
     } catch (e) {
-      if (managed) {
-        await managed.close().catch(() => undefined);
-        throw managed.conn.classifyError(e);
-      }
+      if (ticket.close) await ticket.close().catch(() => undefined);
+      if (ticket.abort.signal.aborted) throw makeError('cancelled', 'Opening the connection was cancelled.');
+      if (managed) throw managed.conn.classifyError(e);
       throw e;
     } finally {
       if (this.opening.get(sessionId) === ticket) this.opening.delete(sessionId);
     }
   }
 
-  close(sessionId: string): Promise<void> {
+  cancelOpen(sessionId: string): boolean {
+    const ticket = this.opening.get(sessionId);
+    if (!ticket || ticket.committing) return false;
+    this.abortOpening(sessionId);
+    return true;
+  }
+
+  private abortOpening(sessionId: string): void {
+    const ticket = this.opening.get(sessionId);
     this.opening.delete(sessionId);
+    ticket?.abort.abort();
+    void ticket?.close?.().catch(() => undefined);
+  }
+
+  close(sessionId: string): Promise<void> {
+    this.abortOpening(sessionId);
     return this.closeLive(sessionId);
   }
 

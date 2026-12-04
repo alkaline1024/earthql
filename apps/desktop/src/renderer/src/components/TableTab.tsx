@@ -118,6 +118,7 @@ export function TableTab({
   objectKind,
   initialView,
   initialFilters,
+  browse,
   active,
   refreshVersion = 0,
 }: {
@@ -127,6 +128,7 @@ export function TableTab({
   objectKind: ObjectKind;
   initialView?: 'data' | 'structure';
   initialFilters?: Filter[];
+  browse?: { filters: Filter[]; sort?: Sort };
   active: boolean;
   refreshVersion?: number;
 }) {
@@ -248,7 +250,8 @@ export function TableTab({
       {view === 'data' ? (
         <DataView
           key={dataVersion}
-          initialFilters={initialFilters}
+          initialFilters={browse?.filters ?? initialFilters}
+          initialSort={browse?.sort}
           tabId={tabId}
           profileId={profileId}
           object={object}
@@ -281,6 +284,7 @@ export function TableTab({
 
 function DataView({
   initialFilters = [],
+  initialSort,
   tabId,
   profileId,
   object,
@@ -295,6 +299,7 @@ function DataView({
   undoProgress,
 }: {
   initialFilters?: Filter[];
+  initialSort?: Sort;
   tabId: string;
   profileId: string;
   object: ObjectPath;
@@ -316,7 +321,10 @@ function DataView({
   const filterPanel = useRef<HTMLDivElement>(null);
   const [focusFilter, setFocusFilter] = useState<{ index: number }>();
   const [focusedColumn, setFocusedColumn] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort | undefined>();
+  const [sort, setSort] = useState<Sort | undefined>(initialSort);
+  useEffect(() => {
+    useApp.getState().setTableBrowse(tabId, { filters, sort });
+  }, [tabId, filters, sort]);
   const savedProfileId = useApp((s) => s.connections[profileId]?.profileId ?? profileId);
   const storageKey = savedFiltersKey(savedProfileId, object);
   const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
@@ -1143,6 +1151,7 @@ function DataView({
             rowOffset={result.offset}
             emptyText={filters.length ? 'No rows match the filter.' : offset > 0 ? 'No rows on this page.' : 'This table has no rows.'}
             onRefresh={() => void useApp.getState().refreshTab(tabId)}
+            showRefreshShortcut
             onExportPage={() => setShowExport(true)}
             tableActions={tableActions}
           />

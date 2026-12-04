@@ -35,9 +35,10 @@ describe('closing a tab never switches the active connection on its own', () => 
     expect(useApp.getState().activeProfileId).toBe('p1');
   });
 
-  it('falls back to a different connection only once no tab remains for the old one', async () => {
+  it('keeps the current connection open with an empty tab strip', async () => {
     await useApp.getState().closeTabs(['a1', 'a2']);
-    expect(useApp.getState().activeProfileId).toBe('p2');
+    expect(useApp.getState().activeProfileId).toBe('p1');
+    expect(useApp.getState().activeTabId).toBeNull();
   });
 
   it('still switches the connection on an explicit activateTab call', () => {

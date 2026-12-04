@@ -15,6 +15,7 @@ import { isQueryAlertLevel } from '../shared/query-alerts';
 import { confirmProductionOperation } from './production-guard';
 import { exportConnections, importConnections } from './connection-transfer';
 import { readTableGroupFile, saveTableGroupFile } from './table-group-files';
+import { openDiagramPng, saveDiagramPng } from './diagram-files';
 import { captureFeedbackScreenshot, feedbackSettings, saveFeedbackSettings, submitFeedback } from './feedback';
 import { isNewerVersion } from './update-release';
 import { addGridHistory, loadGridHistory, readLaunchState, recordLaunchVersion, clearHistory, deleteProfileData, loadHistory, loadProfiles, loadSaved, saveProfiles, writeSaved } from './store';
@@ -55,6 +56,9 @@ export function registerIpc(sessions: SessionManager): void {
     await fs.access(file);
     shell.showItemInFolder(file);
   });
+
+  handle('diagram:savePng', null, saveDiagramPng);
+  handle('diagram:openPng', null, openDiagramPng);
 
   // --- profiles -------------------------------------------------------------
   const summary = (p: ConnectionProfile): ProfileSummary => ({ profile: p, storedSecrets: null });
@@ -98,6 +102,18 @@ export function registerIpc(sessions: SessionManager): void {
   handle('profiles:exportTablePlus', null, exportConnections);
   handle('groupFiles:read', null, readTableGroupFile);
   handle('groupFiles:save', null, saveTableGroupFile);
+
+  handle('profiles:setQueryAlertLevel', null, (id: string, level: unknown) => {
+    if (!isQueryAlertLevel(level)) throw new Error('Invalid query alert level.');
+    const profiles = loadProfiles();
+    const index = profiles.findIndex((profile) => profile.id === id);
+    const profile = profiles[index];
+    if (!profile) throw new Error('The connection profile no longer exists.');
+    const saved = { ...profile, queryAlertLevel: level, updatedAt: Math.max(Date.now(), profile.updatedAt + 1) };
+    profiles[index] = saved;
+    saveProfiles(profiles);
+    return summary(saved);
+  });
 
   handle('profiles:setDefaultDatabase', null, (id: string, database: string) => {
     const profiles = loadProfiles();
@@ -167,10 +183,11 @@ export function registerIpc(sessions: SessionManager): void {
   });
 
   // --- connections / metadata ----------------------------------------------
-  handle('connection:open', 0, (profileId: string) => sessions.open(profileId));
+  handle('connection:open', 0, (profileId: string, scoped?: Parameters<SessionManager['open']>[1]) => sessions.open(profileId, scoped));
   handle('connection:openSeparate', 0, (sessionId: string, name: string) => sessions.openSeparate(sessionId, name));
   handle('connection:reconnect', 0, (sessionId: string) => sessions.reconnect(sessionId));
   handle('connection:test', 0, (sessionId: string) => sessions.get(sessionId).conn.test());
+  handle('connection:cancelOpen', null, (sessionId: string) => sessions.cancelOpen(sessionId));
   handle('connection:close', 0, (sessionId: string) => sessions.close(sessionId));
   handle('connection:closeProfile', 0, (profileId: string) => sessions.closeProfile(profileId));
   handle('meta:children', 0, (profileId: string, node) => sessions.get(profileId).conn.listChildren(node as any));

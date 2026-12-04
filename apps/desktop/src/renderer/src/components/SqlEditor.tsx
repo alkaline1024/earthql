@@ -3,13 +3,30 @@ import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { MSSQL, MySQL, PostgreSQL, SQLDialect, StandardSQL, sql, type SQLNamespace } from '@codemirror/lang-sql';
-import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext } from '@codemirror/autocomplete';
 import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { tags as t } from '@lezer/highlight';
-import type { CompletionSchema, DriverId } from '@earthql/core';
+import type { CompletionSchema, DriverId, ExecContext, ObjectPath } from '@earthql/core';
+import { completeQueryColumns } from '../sql-column-completion';
+import { sqlTableAt, tableLinks } from '../sql-table-link';
 import { useApp } from '../store';
-import { Kbd, shortcutLabel } from './Shortcut';
+import { Kbd, Keys, shortcutLabel } from './Shortcut';
+
+const tableLinkTipKey = 'earthql.sql-table-link-tip-seen';
+let tableLinkTipShown = false;
+
+function claimTableLinkTip(): boolean {
+  if (tableLinkTipShown) return false;
+  tableLinkTipShown = true;
+  try {
+    if (localStorage.getItem(tableLinkTipKey) === 'true') return false;
+    localStorage.setItem(tableLinkTipKey, 'true');
+  } catch {
+    // The hint still shows once during the current app session.
+  }
+  return true;
+}
 
 const SparkSQL = SQLDialect.define({
   ...((StandardSQL as any).spec ?? {}),
@@ -63,6 +80,9 @@ export function SqlEditor({
   onChange,
   handleRef,
   editorActions,
+  context,
+  onOpenTable,
+  loadTableColumns,
 }: {
   driver: DriverId;
   initial: string;
@@ -71,14 +91,22 @@ export function SqlEditor({
   handleRef: React.MutableRefObject<SqlEditorHandle | null>;
   /** Enables the Beautify / Uglify / Add to Queries / Split entries in the right-click menu. */
   editorActions?: EditorActions;
+  context?: ExecContext;
+  onOpenTable?: (object: ObjectPath) => void;
+  loadTableColumns?: (object: ObjectPath) => Promise<string[]>;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const langConf = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const linkOptions = useRef({ driver, context, onOpenTable });
+  linkOptions.current = { driver, context, onOpenTable };
+  const columnContext = useRef(context);
+  columnContext.current = context;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [hasSelection, setHasSelection] = useState(false);
+  const [showTableLinkTip, setShowTableLinkTip] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -108,6 +136,13 @@ export function SqlEditor({
         keymap.of([...closeBracketsKeymap, ...defaultKeymap.filter((k) => k.key !== 'Mod-Enter'), ...searchKeymap, ...historyKeymap, ...completionKeymap]),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) onChangeRef.current?.(u.state.doc.toString());
+        }),
+        tableLinks((state, position) => {
+          const options = linkOptions.current;
+          return options.onOpenTable && options.context ? sqlTableAt(state, position, options.driver, options.context) : undefined;
+        }, (object) => {
+          setShowTableLinkTip(false);
+          linkOptions.current.onOpenTable?.(object);
         }),
         EditorView.theme({ '&': { height: '100%' } }),
       ],
@@ -140,10 +175,18 @@ export function SqlEditor({
   useEffect(() => {
     view.current?.dispatch({
       effects: langConf.current.reconfigure(
-        sql({ dialect: DIALECTS[driver], upperCaseKeywords: true, schema: toNamespace(schema), defaultSchema: schema?.defaultNamespace }),
+        [
+          sql({ dialect: DIALECTS[driver], upperCaseKeywords: true, schema: toNamespace(schema), defaultSchema: schema?.defaultNamespace }),
+          DIALECTS[driver].language.data.of({
+            autocomplete: (completion: CompletionContext) => {
+              const current = columnContext.current;
+              return current ? completeQueryColumns(completion, { driver, context: current, schema, loadColumns: loadTableColumns }) : null;
+            },
+          }),
+        ],
       ),
     });
-  }, [schema, driver]);
+  }, [schema, driver, loadTableColumns]);
 
   function openMenu(x: number, y: number) {
     setHasSelection(!view.current!.state.selection.main.empty);
@@ -221,11 +264,24 @@ export function SqlEditor({
       <div
         className="editor"
         ref={host}
+        onFocus={() => {
+          if (onOpenTable && claimTableLinkTip()) setShowTableLinkTip(true);
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
           openMenu(event.clientX, event.clientY);
         }}
       />
+      {showTableLinkTip && <div className="sql-table-link-tip">
+        <div className="sql-table-link-instructions" role="status">
+          <span>Hold <Keys keys="⌘" /> and click a table name to open it in a new tab.</span>
+          <code>SELECT * FROM <span className="sql-table-link-example">table_name</span></code>
+        </div>
+        <button type="button" className="btn small" onClick={() => {
+          setShowTableLinkTip(false);
+          view.current?.focus();
+        }}>Got it</button>
+      </div>}
       {menu && (
         <div className="tab-context-menu" ref={menuRef} role="menu" aria-label="SQL Query actions" onKeyDown={onMenuKey}>
           <button type="button" role="menuitem" disabled={!hasSelection} onClick={() => invoke(copySelection)}>

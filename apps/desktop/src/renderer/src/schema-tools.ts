@@ -6,8 +6,8 @@ export interface SchemaSnapshot {
 }
 
 export async function readSchema(options: {
-  parent: TreeNode;
-  children(parent: TreeNode): Promise<TreeNode[]>;
+  parent: TreeNode | null;
+  children(parent: TreeNode | null): Promise<TreeNode[]>;
   structure(path: ObjectPath): Promise<TableStructure>;
   errorMessage(error: unknown): string;
   cancelled(): boolean;
@@ -27,6 +27,14 @@ export async function readSchema(options: {
       for (const [name, status] of [['columns', structure.columnsStatus], ['indexes', structure.indexesStatus], ['constraints', structure.constraintsStatus]] as const) {
         if (status.state === 'denied' || status.state === 'unsupported') errors.push(`${describePath(object)} ${name}: ${status.message}`);
       }
+      for (const constraint of structure.constraints) {
+        if (!/FOREIGN KEY/i.test(constraint.type)) continue;
+        if (!constraint.foreignTarget) {
+          errors.push(`${describePath(object)} ${constraint.name}: foreign-key target metadata is unavailable.`);
+        } else if (!constraint.columns.length || constraint.columns.length !== constraint.foreignTarget.columns.length) {
+          errors.push(`${describePath(object)} ${constraint.name}: foreign-key column metadata is incomplete.`);
+        }
+      }
     } catch (error) {
       if (options.cancelled()) break;
       errors.push(`${describePath(object)}: ${options.errorMessage(error)}`);
@@ -36,74 +44,33 @@ export async function readSchema(options: {
   return { objects, errors };
 }
 
-export interface SchemaDifference {
-  object: string;
-  detail: string;
-}
-
-export function compareSchemas(source: SchemaSnapshot, target: SchemaSnapshot): SchemaDifference[] {
-  const differences: SchemaDifference[] = [];
-  const left = new Map(source.objects.map((object) => [object.object.name, object]));
-  const right = new Map(target.objects.map((object) => [object.object.name, object]));
-  for (const name of [...new Set([...left.keys(), ...right.keys()])].sort()) {
-    const a = left.get(name), b = right.get(name);
-    if (!a || !b) {
-      differences.push({ object: name, detail: a ? 'Only in source' : 'Only in target' });
-      continue;
-    }
-    if (a.kind !== b.kind) differences.push({ object: name, detail: `Kind: ${a.kind} → ${b.kind}` });
-    if (a.columnsStatus.state === 'ok' || a.columnsStatus.state === 'empty') {
-      if (b.columnsStatus.state === 'ok' || b.columnsStatus.state === 'empty') {
-        const colsA = new Map(a.columns.map((column) => [column.name, column]));
-        const colsB = new Map(b.columns.map((column) => [column.name, column]));
-        for (const column of [...new Set([...colsA.keys(), ...colsB.keys()])].sort()) {
-          const x = colsA.get(column), y = colsB.get(column);
-          if (!x || !y) differences.push({ object: name, detail: `Column ${column}: ${x ? 'only in source' : 'only in target'}` });
-          else {
-            const fields = ['type', 'nullable', 'defaultValue', 'isPrimaryKey', 'isIdentity', 'isGenerated'] as const;
-            const changed = fields.filter((field) => (x[field] ?? null) !== (y[field] ?? null));
-            if (changed.length) differences.push({ object: name, detail: `Column ${column}: changed ${changed.join(', ')}` });
-          }
-        }
-      }
-    }
-    for (const section of ['indexes', 'constraints'] as const) {
-      const status = `${section}Status` as const;
-      if ((a[status].state === 'ok' || a[status].state === 'empty') && (b[status].state === 'ok' || b[status].state === 'empty')) {
-        const summarize = (items: TableStructure[typeof section]) => JSON.stringify(items.map((item) => ({
-          name: item.name, columns: item.columns,
-          ...(section === 'indexes' && 'unique' in item ? { unique: item.unique, primary: item.primary, definition: item.definition } : {}),
-          ...(section === 'constraints' && 'type' in item ? { type: item.type, definition: item.definition, references: item.references, foreignColumns: item.foreignTarget?.columns } : {}),
-        })).sort((x, y) => x.name.localeCompare(y.name)));
-        if (summarize(a[section]) !== summarize(b[section])) differences.push({ object: name, detail: `${section[0].toUpperCase()}${section.slice(1)} differ` });
-      }
-    }
-  }
-  return differences;
-}
-
 export function schemaObjectKey(path: ObjectPath): string {
   return JSON.stringify([path.catalog ?? '', path.database ?? '', path.schema ?? '', path.name]);
 }
 
-export function schemaDiagram(snapshot: SchemaSnapshot) {
+export function schemaDiagram(snapshot: SchemaSnapshot, selected?: ReadonlySet<string>) {
   const nodes = snapshot.objects.filter((object) => object.kind === 'table').map((object) => ({
     key: schemaObjectKey(object.object), path: object.object, columns: object.columns.map((column) => column.name), external: false,
   }));
   const keys = new Set(nodes.map((node) => node.key));
-  const edges: { source: string; target: string; label: string }[] = [];
+  const edges: { key: string; source: string; target: string; sourceColumns: string[]; targetColumns: string[]; label: string }[] = [];
   for (const object of snapshot.objects) {
     if (object.kind !== 'table') continue;
-    for (const constraint of object.constraints) {
+    for (const [index, constraint] of object.constraints.entries()) {
       if (!constraint.foreignTarget) continue;
       const target = schemaObjectKey(constraint.foreignTarget.object);
       if (!keys.has(target)) {
         nodes.push({ key: target, path: constraint.foreignTarget.object, columns: [], external: true });
         keys.add(target);
       }
-      edges.push({ source: schemaObjectKey(object.object), target,
+      const source = schemaObjectKey(object.object);
+      edges.push({ key: JSON.stringify([source, index, constraint.name, target]), source, target,
+        sourceColumns: constraint.columns, targetColumns: constraint.foreignTarget.columns,
         label: `${constraint.name}: ${constraint.columns.join(', ')} → ${constraint.foreignTarget.columns.join(', ')}` });
     }
   }
-  return { nodes, edges };
+  if (!selected) return { nodes, edges };
+  const relevantEdges = edges.filter((edge) => selected.has(edge.source) || selected.has(edge.target));
+  const relevantKeys = new Set([...selected, ...relevantEdges.flatMap((edge) => [edge.source, edge.target])]);
+  return { nodes: nodes.filter((node) => relevantKeys.has(node.key)), edges: relevantEdges };
 }

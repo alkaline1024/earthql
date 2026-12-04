@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import { useApp } from '../store';
+import { MIN_SIDEBAR_WIDTH, useApp } from '../store';
 
-export function SidebarResizeHandle() {
+export function SidebarResizeHandle({ onCollapse }: { onCollapse?: () => void }) {
   const start = useRef<{ x: number; width: number } | null>(null);
   return <div className="sidebar-resize-handle" role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
     onPointerDown={(event) => {
@@ -15,8 +15,13 @@ export function SidebarResizeHandle() {
       useApp.getState().setSidebarWidth(start.current.width + event.clientX - start.current.x);
     }}
     onPointerUp={(event) => {
+      const drag = start.current;
       start.current = null;
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      if (onCollapse && drag && event.clientX < drag.x && drag.width + event.clientX - drag.x <= MIN_SIDEBAR_WIDTH) {
+        useApp.getState().setSidebarWidth(drag.width);
+        onCollapse();
+      }
     }}
     onPointerCancel={() => { start.current = null; }}
     onLostPointerCapture={() => { start.current = null; }}

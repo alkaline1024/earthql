@@ -6,8 +6,12 @@ import { ShortcutSettings } from './ShortcutSettings';
 
 import type { KeybindingOverrides } from '../../../shared/keybindings';
 import { THEME_OPTIONS } from '../themes';
+import type { WorkspaceStartup } from '../workspaces';
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const { startup, startupId, saved } = useApp((s) => s.workspaceLibrary);
+  const setWorkspaceStartup = useApp((s) => s.setWorkspaceStartup);
+  const selectedWorkspace = saved.find(({ id }) => id === startupId) ?? saved[0];
   const autoThemes = useApp((s) => s.autoThemes);
   const setAutoTheme = useApp((s) => s.setAutoTheme);
   const theme = useApp((s) => s.theme);
@@ -61,6 +65,27 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       {tab === 'shortcuts' && <ShortcutSettings overrides={shortcuts} onChange={setShortcutDraft} />}
       {tab === 'general' && (
       <div className="col" style={{ gap: 20 }}>
+        <section>
+          <h3 className="settings-h">On Startup</h3>
+          <div className="col workspace-startup">
+            {([
+              ['fresh', 'Start on Connections'],
+              ['last', 'Automatically open the latest workspace'],
+              ['specific', 'Automatically open a saved workspace'],
+            ] satisfies [WorkspaceStartup, string][]).map(([value, label]) => <label className="check" key={value}>
+              <input type="radio" name="workspace-startup" checked={startup === value} disabled={value === 'specific' && !selectedWorkspace}
+                onChange={() => setWorkspaceStartup(value, value === 'specific' ? selectedWorkspace?.id : undefined)} />
+              {label}
+            </label>)}
+            {startup === 'specific' && selectedWorkspace && <label className="row">
+              Workspace
+              <select className="select" value={selectedWorkspace.id} onChange={(event) => setWorkspaceStartup('specific', event.target.value)}>
+                {saved.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
+              </select>
+            </label>}
+          </div>
+        </section>
+
         <section>
           <h3 className="settings-h">Appearance</h3>
           <div className="ui-style-options" role="radiogroup" aria-label="UI style">

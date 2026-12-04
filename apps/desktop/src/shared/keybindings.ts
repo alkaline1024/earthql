@@ -74,7 +74,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'run', label: 'Run current', menuLabel: 'Run Current', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Enter', command: 'run', note: 'Runs the selection, or the statement under the cursor.' },
   { id: 'run-all', label: 'Run all', menuLabel: 'Run All', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+Enter', command: 'run-all' },
   { id: 'cancel', label: 'Cancel running query', menuLabel: 'Cancel', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+.', command: 'cancel' },
-  { id: 'beautify', label: 'Beautify SQL', menuLabel: 'Beautify', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+I', command: 'beautify' },
+  { id: 'beautify', label: 'Beautify SQL', menuLabel: 'Beautify', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+I', command: 'beautify', note: 'Formats the entire SQL editor.' },
   { id: 'uglify', label: 'Uglify SQL', menuLabel: 'Uglify', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+I', command: 'uglify', note: 'Collapses the SQL onto one line.' },
   { id: 'save', label: 'Add to Queries / save', menuLabel: 'Add to Queries', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+S', command: 'save', note: 'Also saves cell edits in a table tab and the open connection form.' },
   { id: 'save-sql-file', label: 'Save SQL as file', menuLabel: 'Save SQL as…', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+S', command: 'save-sql-file' },
@@ -86,12 +86,15 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'split-right', label: 'Split right', menuLabel: 'Split Right', category: 'View', kind: 'menu', accelerator: 'CmdOrCtrl+]', command: 'split-right' },
   { id: 'split-up', label: 'Split up', menuLabel: 'Split Up', category: 'View', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+[', command: 'split-up' },
   { id: 'split-down', label: 'Split down', menuLabel: 'Split Down', category: 'View', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+]', command: 'split-down' },
+  { id: 'er-diagram-zoom-wheel', label: 'Zoom ER diagram', category: 'View', kind: 'fixed', note: 'Hold ⌘ and scroll over the ER diagram to zoom in 5% steps.' },
 
   // Tables (focus must be on a table in the sidebar)
+  { id: 'table-copy-full-path', label: 'Copy table full path', category: 'Tables', kind: 'app', accelerator: 'CmdOrCtrl+Shift+C' },
   { id: 'table-delete', label: 'Delete selected tables', category: 'Tables', kind: 'app', accelerator: 'CmdOrCtrl+Backspace', note: 'With a table focused in the sidebar.' },
   { id: 'table-truncate', label: 'Truncate selected tables', category: 'Tables', kind: 'app', accelerator: 'Alt+Backspace', note: 'With a table focused in the sidebar.' },
 
   // SQL Query (CodeMirror)
+  { id: 'editor-open-table', label: 'Open referenced table', category: 'SQL Query', kind: 'fixed', note: 'Hold ⌘ and click a table name after FROM or JOIN.' },
   { id: 'editor-accept-completion', label: 'Accept autocomplete suggestion', category: 'SQL Query', kind: 'fixed', keys: '⇥', note: 'Indents when no suggestion is showing.' },
   { id: 'editor-outdent', label: 'Outdent', category: 'SQL Query', kind: 'fixed', keys: '⇧⇥' },
   { id: 'editor-complete', label: 'Show autocomplete', category: 'SQL Query', kind: 'fixed', accelerator: 'Ctrl+Space' },
@@ -136,7 +139,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'list-menu', label: 'Open context menu', category: 'Lists & sidebar', kind: 'fixed', keys: '⇧F10' },
 
   // System (native menu roles — reserved)
-  { id: 'sys-copy', label: 'Copy', category: 'System', kind: 'fixed', accelerator: 'CmdOrCtrl+C' },
+  { id: 'sys-copy', label: 'Copy', category: 'System', kind: 'fixed', accelerator: 'CmdOrCtrl+C', note: 'Copies the name of a table focused in the sidebar.' },
   { id: 'sys-cut', label: 'Cut', category: 'System', kind: 'fixed', accelerator: 'CmdOrCtrl+X' },
   { id: 'sys-paste', label: 'Paste', category: 'System', kind: 'fixed', accelerator: 'CmdOrCtrl+V' },
   { id: 'sys-select-all', label: 'Select all', category: 'System', kind: 'fixed', accelerator: 'CmdOrCtrl+A' },

@@ -1,12 +1,16 @@
 import { THEME_OPTIONS } from './themes';
 import { create } from 'zustand';
-import type { ErrorInfo, ExecContext, Filter, GridRowDelete, GridRowUpdate, InsertCell, ObjectKind, ObjectPath, TreeNode } from '@earthql/core';
+import type { ColumnDefault, ErrorInfo, ExecContext, Filter, GridRowDelete, GridRowUpdate, InsertCell, ObjectKind, ObjectPath, Sort, TreeNode } from '@earthql/core';
 import type { OpenConnection, ProfileSummary } from '../../shared/api';
 import { sanitizeOverrides, type KeybindingOverrides } from '../../shared/keybindings';
 import { api, errorInfo, uid } from './api';
 import { assignTabGroup, type TabGroup } from './tab-groups';
 import { treeNodeKey } from './tree-selection';
 import { parseTableGroups, type TableGroup } from './table-groups';
+import {
+  EMPTY_CONNECTION_TABS, EMPTY_WORKSPACE, loadWorkspaces, startupWorkspace, writeWorkspaces,
+  type ConnectionTabs, type LastWorkspace, type WorkspaceConnection, type WorkspaceLibrary, type WorkspaceSession, type WorkspaceStartup,
+} from './workspaces';
 import { parseTableFavorites, updateTableFavorites, type FavoriteEntry } from './table-favorites';
 
 export interface LiveConnection extends OpenConnection {
@@ -14,10 +18,28 @@ export interface LiveConnection extends OpenConnection {
   status: 'connected' | 'lost';
 }
 
+export interface CreateTabDraft {
+  top: string;
+  schema: string;
+  name: string;
+  ifNotExists: boolean;
+  cols: {
+    key: number;
+    name: string;
+    baseType: string;
+    params: string;
+    custom: string;
+    nullable: boolean;
+    primaryKey: boolean;
+    defaultKind: ColumnDefault['kind'];
+    defaultValue: string;
+  }[];
+}
+
 export type Tab = { customTitle?: string; refreshVersion?: number; preview?: boolean } & (
-  | { id: string; kind: 'table'; profileId: string; object: ObjectPath; objectKind: ObjectKind; initialView?: 'data' | 'structure'; initialFilters?: Filter[] }
-  | { id: string; kind: 'sql'; profileId: string; title: string; initialSql: string; context: ExecContext }
-  | { id: string; kind: 'create'; profileId: string; container: Partial<ObjectPath> }
+  | { id: string; kind: 'table'; profileId: string; object: ObjectPath; objectKind: ObjectKind; initialView?: 'data' | 'structure'; initialFilters?: Filter[]; browse?: { filters: Filter[]; sort?: Sort } }
+  | { id: string; kind: 'sql'; profileId: string; title: string; initialSql: string; context: ExecContext; rowLimit?: number }
+  | { id: string; kind: 'create'; profileId: string; container: Partial<ObjectPath>; draft?: CreateTabDraft }
 );
 
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -70,6 +92,26 @@ export interface GridDraft {
 }
 
 interface AppState {
+  workspaceLibrary: WorkspaceLibrary;
+  workspaceId: string | null;
+  workspaceRevision: number;
+  workspaceBusy: boolean;
+  workspaceStarted: boolean;
+  workspaceUnavailable: WorkspaceConnection[];
+  workspaceOperations: Record<string, true>;
+  connectionTabs: Record<string, ConnectionTabs>;
+  startWorkspace(): Promise<void>;
+  openWorkspace(target: LastWorkspace): Promise<boolean>;
+  newWorkspace(name: string): Promise<boolean>;
+  saveWorkspaceAs(name: string): boolean;
+  renameWorkspace(id: string, name: string): boolean;
+  duplicateWorkspace(id: string): boolean;
+  deleteWorkspace(id: string): Promise<boolean>;
+  flushWorkspace(): void;
+  setWorkspaceStartup(startup: WorkspaceStartup, startupId?: string): void;
+  setWorkspaceOperation(id: string, running: boolean): void;
+  setSqlDraft(id: string, changes: { initialSql?: string; context?: ExecContext; rowLimit?: number }): void;
+  moveSqlTab(id: string, profileId: string): void;
   draggedTabId: string | null;
   draggedTabWidth: number;
   setDraggedTabId(id: string | null, width?: number): void;
@@ -161,6 +203,7 @@ interface AppState {
   loadProfiles(): Promise<void>;
   moveProfile(sourceId: string | string[], targetId: string, after: boolean): void;
   connect(profileId: string): Promise<boolean>;
+  stopConnecting(sessionId: string): Promise<void>;
   openSeparate(sessionId: string, name: string): Promise<void>;
   disconnect(sessionId: string): Promise<void>;
   disconnectProfile(profileId: string): Promise<boolean>;
@@ -168,8 +211,10 @@ interface AppState {
   editProfileId?: string;
   setScreen(s: AppState['screen']): void;
   setActiveProfile(id: string): void;
-  openTab(tab: NewTab): string;
+  openTab(tab: NewTab, forceNew?: boolean): string;
   keepTab(id: string): void;
+  setTableBrowse(id: string, browse: { filters: Filter[]; sort?: Sort }): void;
+  setCreateDraft(id: string, draft: CreateTabDraft): void;
   setTableView(id: string, view: 'data' | 'structure'): void;
   closeTab(id: string): void;
   closeTabs(ids: string[], keepId?: string): void;
@@ -360,19 +405,85 @@ function opened(state: AppState, sessionId: string, connection: OpenConnection):
   const root = containerKey(sessionId, {});
   return {
     connections: { ...state.connections, [sessionId]: { ...connection, status: 'connected' } },
-    activeProfileId: sessionId,
+    ...selectConnection(state, sessionId),
+    workspaceStarted: true,
     screen: 'workspace',
     treeRefresh: { ...state.treeRefresh, [root]: (state.treeRefresh[root] ?? 0) + 1 },
   };
 }
 
+export function tabsForConnection(state: Pick<AppState, 'tabs' | 'activeProfileId'>): Tab[] {
+  return state.tabs.filter((tab) => tab.profileId === state.activeProfileId);
+}
+
+function rememberConnectionTabs(state: AppState): Record<string, ConnectionTabs> {
+  const { activeProfileId, activeTabId, splitPane, focusedPane, connectionTabs } = state;
+  return activeProfileId ? { ...connectionTabs, [activeProfileId]: { activeTabId, splitPane, focusedPane } } : connectionTabs;
+}
+
+function selectConnection(state: AppState, id: string | null): Partial<AppState> {
+  if (id === state.activeProfileId) return {};
+  const connectionTabs = rememberConnectionTabs(state);
+  const available = state.tabs.filter((tab) => tab.profileId === id);
+  const saved = id ? connectionTabs[id] : undefined;
+  if (!saved) return { ...EMPTY_CONNECTION_TABS, activeTabId: available.at(-1)?.id ?? null, activeProfileId: id, connectionTabs };
+  const activeTabId = available.find((tab) => tab.id === saved.activeTabId)?.id ?? (saved.activeTabId ? available.at(-1)?.id : null) ?? null;
+  const panes = remainingPanes({ ...state, ...saved }, available, activeTabId);
+  const emptyMain = saved.focusedPane === 'main' && !saved.activeTabId && panes.splitPane?.mainTabId === null;
+  return {
+    ...EMPTY_CONNECTION_TABS, activeTabId, ...panes,
+    ...(emptyMain ? { activeTabId: null, focusedPane: 'main' as const } : {}),
+    activeProfileId: id, connectionTabs,
+  };
+}
+
+function captureWorkspace(state: AppState): WorkspaceSession {
+  const connections = [...state.workspaceUnavailable, ...orderedConnectionIds(state.connections, state.sidebarConnectionOrder)
+    .map((id) => state.connections[id])].map(({ sessionId, profileId, scope }) => ({ sessionId, profileId, scope }));
+  return {
+    connections, activeProfileId: state.activeProfileId, tabs: state.tabs, tabGroups: state.tabGroups,
+    closedTabs: state.closedTabs, connectionTabs: rememberConnectionTabs(state), sqlCounter: state.sqlCounter,
+  };
+}
+
+function workspaceRecord(state: AppState, session: WorkspaceSession): WorkspaceLibrary {
+  const id = state.workspaceId;
+  return {
+    ...state.workspaceLibrary, last: { id, session },
+    ...(id === null ? { defaultSession: session } : {}),
+    saved: state.workspaceLibrary.saved.map((workspace) => workspace.id === id ? { ...workspace, session } : workspace),
+  };
+}
+
+function saveWorkspaceLibrary(library: WorkspaceLibrary, silent = false): boolean {
+  try {
+    writeWorkspaces(library);
+  } catch {
+    if (!silent) useApp.getState().toast('error', 'Workspace could not be saved.');
+    return false;
+  }
+  useApp.setState({ workspaceLibrary: library });
+  return true;
+}
+
+function workspaceBlocked(state: AppState): boolean {
+  return Object.values(state.connecting).some(Boolean) || Object.keys(state.workspaceOperations).length > 0 ||
+    state.notifications.some(({ status }) => status === 'running' || status === 'stopping') ||
+    Object.values(state.gridDrafts).some((draft) => draft.saving) || Object.values(state.unsavedStructureTabs).includes('saving');
+}
+
+let startupHandled = false;
+let workspaceSaveTimer: ReturnType<typeof setTimeout> | undefined;
+
 async function canDisconnect(state: AppState, sessionIds: string[]) {
-  const drafts = state.tabs.filter((t) => sessionIds.includes(t.profileId)).map((t) => state.gridDrafts[t.id]).filter(Boolean);
-  if (drafts.some((draft) => draft.saving)) {
+  const tabs = state.tabs.filter((tab) => sessionIds.includes(tab.profileId));
+  const drafts = tabs.map(({ id }) => state.gridDrafts[id]).filter(Boolean);
+  const structure = tabs.map(({ id }) => state.unsavedStructureTabs[id]).filter(Boolean);
+  if (drafts.some((draft) => draft.saving) || structure.includes('saving')) {
     state.toast('info', 'Wait for the cell changes to finish saving.');
     return false;
   }
-  return !drafts.length || await state.confirmDiscard();
+  return !(drafts.length || structure.length) || await state.confirmDiscard();
 }
 
 /** Clears `collapsed` on the group containing `tabId`, if any, so activating a tab never leaves it hidden. */
@@ -406,23 +517,26 @@ function remainingPanes(state: AppState, tabs: Tab[], activeId: string | null): 
 function disconnected(state: AppState, sessionIds: string[]): Partial<AppState> {
   const closing = new Set(sessionIds);
   const connections = Object.fromEntries(Object.entries(state.connections).filter(([id]) => !closing.has(id)));
-  const remaining = Object.keys(connections);
-  const removedTabIds = state.tabs.filter((tab) => closing.has(tab.profileId)).map((tab) => tab.id);
   const tabs = state.tabs.filter((tab) => !closing.has(tab.profileId));
-  const active = tabs.find((tab) => tab.id === state.activeTabId) ?? tabs.at(-1);
-  const tabGroups = withoutTabs(state.tabGroups, removedTabIds);
+  const removedTabIds = state.tabs.filter((tab) => closing.has(tab.profileId)).map((tab) => tab.id);
+  const activeProfileId = state.activeProfileId && !closing.has(state.activeProfileId)
+    ? state.activeProfileId : Object.keys(connections)[0] ?? null;
+  const selection = selectConnection({ ...state, tabs }, activeProfileId);
+  const connectionTabs = Object.fromEntries(Object.entries(selection.connectionTabs ?? state.connectionTabs).filter(([id]) => !closing.has(id)));
   return {
-    connections,
-    tabs,
+    ...selection, connections, tabs, connectionTabs,
+    workspaceUnavailable: state.workspaceUnavailable.filter(({ sessionId }) => !closing.has(sessionId)),
+    closedTabs: state.closedTabs.filter((tab) => !closing.has(tab.profileId)),
     gridDrafts: Object.fromEntries(tabs.flatMap(({ id }) => state.gridDrafts[id] ? [[id, state.gridDrafts[id]]] : [])),
+    unsavedStructureTabs: Object.fromEntries(tabs.flatMap(({ id }) =>
+      state.unsavedStructureTabs[id] ? [[id, state.unsavedStructureTabs[id]]] : [])),
     treeRefresh: Object.fromEntries(Object.entries(state.treeRefresh).filter(([key]) => !closing.has(key.split('|', 1)[0]))),
-    activeTabId: active?.id ?? null,
-    activeProfileId: state.activeProfileId && !closing.has(state.activeProfileId) ? state.activeProfileId : (active?.profileId ?? remaining[0] ?? null),
-    screen: remaining.length ? state.screen : 'connections',
-    tabGroups: active ? expandGroupOf(tabGroups, active.id) : tabGroups,
-    ...remainingPanes(state, tabs, active?.id ?? null),
+    screen: Object.keys(connections).length ? state.screen : 'connections',
+    tabGroups: withoutTabs(state.tabGroups, removedTabIds),
   };
 }
+
+export const MIN_SIDEBAR_WIDTH = 200;
 
 function loadSidebarWidth() {
   try {
@@ -471,14 +585,196 @@ applyTheme(initialTheme, initialAutoThemes);
 const initialUiStyle = loadUiStyle();
 applyUiStyle(initialUiStyle);
 
+const connectionAttempts = new Map<string, { stopping: boolean }>();
+
 export const useApp = create<AppState>((set, get) => ({
+  workspaceLibrary: loadWorkspaces(),
+  workspaceId: null,
+  workspaceRevision: 0,
+  workspaceBusy: false,
+  workspaceStarted: false,
+  workspaceUnavailable: [],
+  workspaceOperations: {},
+  connectionTabs: {},
+  async startWorkspace() {
+    if (startupHandled) return;
+    startupHandled = true;
+    const target = startupWorkspace(get().workspaceLibrary);
+    if (target) await get().openWorkspace(target);
+  },
+  async openWorkspace(target) {
+    const state = get();
+    if (state.workspaceBusy || state.discardPrompt) return false;
+    if (workspaceBlocked(state)) {
+      state.toast('info', 'Wait for the current connection or database operation to finish.');
+      return false;
+    }
+    const sameWorkspace = state.workspaceStarted && target.id === state.workspaceId;
+    if (!sameWorkspace && (Object.keys(state.gridDrafts).length || Object.keys(state.unsavedStructureTabs).length)) {
+      if (!await state.confirmDiscard()) return false;
+      const current = get();
+      if (current.workspaceBusy || current.workspaceId !== state.workspaceId || workspaceBlocked(current)) return false;
+    }
+
+    // Keep the latest edits when opening the current workspace or retrying its connections.
+    const current = get();
+    const session = sameWorkspace ? captureWorkspace(current) : target.session;
+    if (!sameWorkspace) current.flushWorkspace();
+    set({ workspaceBusy: true });
+    try {
+      // Each workspace opens its own database sessions. Keep live sessions only when reopening the current workspace.
+      if (!sameWorkspace) await Promise.allSettled(Object.keys(current.connections).map((id) => api.connection.close(id)));
+      const connections: AppState['connections'] = sameWorkspace
+        ? Object.fromEntries(Object.entries(current.connections).filter(([, conn]) => conn.status === 'connected'))
+        : {};
+      const connectErrors: AppState['connectErrors'] = {};
+      const unavailable = await Promise.all(session.connections.map(async (item) => {
+        const { sessionId, profileId, scope } = item;
+        if (connections[sessionId]?.status === 'connected') return null;
+        try {
+          const connection = await api.connection.open(profileId, scope ? { sessionId, scope } : undefined);
+          connections[sessionId] = { ...connection, status: 'connected' };
+          return null;
+        } catch (error) {
+          connectErrors[sessionId] = errorInfo(error);
+          if (sameWorkspace && current.connections[sessionId]) await api.connection.close(sessionId).catch(() => undefined);
+          return item;
+        }
+      }));
+      const workspaceUnavailable = unavailable.filter((item): item is WorkspaceConnection => item !== null);
+      const activeProfileId = session.activeProfileId && connections[session.activeProfileId]
+        ? session.activeProfileId : session.connections.find(({ sessionId }) => connections[sessionId])?.sessionId ?? null;
+      const tabs = session.tabs;
+      const next = { ...current, ...EMPTY_CONNECTION_TABS, activeProfileId: null, tabs, connectionTabs: session.connectionTabs };
+      set({
+        ...EMPTY_CONNECTION_TABS, ...selectConnection(next, activeProfileId), workspaceId: target.id, connections,
+        workspaceUnavailable, connectErrors, connecting: {}, tabs, tabGroups: session.tabGroups, closedTabs: session.closedTabs,
+        connectionTabs: session.connectionTabs, workspaceStarted: true, sqlCounter: session.sqlCounter, draggedTabId: null,
+        ...(sameWorkspace ? {} : {
+          workspaceRevision: current.workspaceRevision + 1, gridDrafts: {}, unsavedStructureTabs: {}, treeRefresh: {},
+        }),
+        screen: activeProfileId || !session.connections.length ? 'workspace' : 'connections',
+        workspaceBusy: false,
+      });
+      get().flushWorkspace();
+      if (workspaceUnavailable.length) get().toast('error', `${workspaceUnavailable.length} workspace connection(s) could not be opened. See Workspaces to retry.`);
+      return true;
+    } finally {
+      if (get().workspaceBusy) set({ workspaceBusy: false });
+    }
+  },
+  async newWorkspace(name) {
+    const trimmed = name.trim();
+    if (!trimmed || get().workspaceBusy || get().discardPrompt) return false;
+    const id = uid();
+    // Register the name before opening so the completed transition can persist it as the latest workspace.
+    const current = get();
+    const saved = [...current.workspaceLibrary.saved, { id, name: trimmed, session: EMPTY_WORKSPACE }];
+    if (!saveWorkspaceLibrary({ ...current.workspaceLibrary, saved })) return false;
+    if (await get().openWorkspace({ id, session: EMPTY_WORKSPACE })) return true;
+    const library = get().workspaceLibrary;
+    saveWorkspaceLibrary({ ...library, saved: library.saved.filter((workspace) => workspace.id !== id) });
+    return false;
+  },
+  saveWorkspaceAs(name) {
+    const state = get();
+    const trimmed = name.trim();
+    if (!trimmed || state.workspaceBusy) return false;
+    const id = uid();
+    const session = captureWorkspace(state);
+    const library = state.workspaceStarted ? workspaceRecord(state, session) : state.workspaceLibrary;
+    const saved = [...library.saved, { id, name: trimmed, session }];
+    if (!saveWorkspaceLibrary({ ...library, saved, last: { id, session } })) return false;
+    set({ workspaceId: id, workspaceStarted: true });
+    state.toast('ok', 'Workspace copy saved.');
+    return true;
+  },
+  renameWorkspace(id, name) {
+    const state = get();
+    const trimmed = name.trim();
+    const { workspaceLibrary } = state;
+    if (state.workspaceBusy || !trimmed || !workspaceLibrary.saved.some((workspace) => workspace.id === id)) return false;
+    const saved = workspaceLibrary.saved.map((workspace) => workspace.id === id ? { ...workspace, name: trimmed } : workspace);
+    return saveWorkspaceLibrary({ ...workspaceLibrary, saved });
+  },
+  duplicateWorkspace(id) {
+    const state = get();
+    const library = state.workspaceLibrary;
+    const source = library.saved.find((workspace) => workspace.id === id);
+    if (state.workspaceBusy || !source) return false;
+    const usedNames = new Set(library.saved.map(({ name }) => name.toLowerCase()));
+    let suffix = ' (copy)';
+    let name = source.name.slice(0, 100 - suffix.length) + suffix;
+    for (let number = 2; usedNames.has(name.toLowerCase()); number++) {
+      suffix = ` (copy ${number})`;
+      name = source.name.slice(0, 100 - suffix.length) + suffix;
+    }
+    const session = state.workspaceId === id ? captureWorkspace(state) : source.session;
+    const saved = [...library.saved, { id: uid(), name, session }];
+    if (!saveWorkspaceLibrary({ ...library, saved })) return false;
+    state.toast('ok', `Created “${name}”.`);
+    return true;
+  },
+  async deleteWorkspace(id) {
+    const state = get();
+    if (state.workspaceBusy || state.discardPrompt || !state.workspaceLibrary.saved.some((workspace) => workspace.id === id)) return false;
+    if (state.workspaceId === id && !await state.openWorkspace({ id: null, session: state.workspaceLibrary.defaultSession })) return false;
+
+    const { workspaceLibrary, toast } = get();
+    const saved = workspaceLibrary.saved.filter((workspace) => workspace.id !== id);
+    const startupChanged = workspaceLibrary.startupId === id;
+    const startup = startupChanged && workspaceLibrary.startup === 'specific' ? 'fresh' : workspaceLibrary.startup;
+    const last = workspaceLibrary.last?.id === id ? null : workspaceLibrary.last;
+    if (!saveWorkspaceLibrary({ ...workspaceLibrary, saved, startup, startupId: startupChanged ? null : workspaceLibrary.startupId, last })) return false;
+    toast('ok', 'Workspace deleted.');
+    return true;
+  },
+  flushWorkspace() {
+    clearTimeout(workspaceSaveTimer);
+    const state = get();
+    if (state.workspaceBusy) return;
+    const session = captureWorkspace(state);
+    // Visiting Connections at startup must leave the previous session available for manual restore.
+    if (!state.workspaceStarted) return;
+    saveWorkspaceLibrary(workspaceRecord(state, session), true);
+  },
+  setWorkspaceStartup(startup, startupId) {
+    const { workspaceLibrary } = get();
+    saveWorkspaceLibrary({ ...workspaceLibrary, startup, startupId: startupId ?? workspaceLibrary.startupId });
+  },
+  setWorkspaceOperation(id, running) {
+    const workspaceOperations = { ...get().workspaceOperations };
+    if (running) workspaceOperations[id] = true;
+    else delete workspaceOperations[id];
+    set({ workspaceOperations });
+  },
+  setSqlDraft(id, changes) {
+    const { tabs } = get();
+    if (!tabs.some((tab) => tab.id === id && tab.kind === 'sql')) return;
+    set({ tabs: tabs.map((tab) => tab.id === id && tab.kind === 'sql' ? { ...tab, ...changes } : tab) });
+  },
+  moveSqlTab(id, profileId) {
+    const state = get();
+    const connection = state.connections[profileId];
+    const moving = state.tabs.find((tab) => tab.id === id);
+    if (state.workspaceBusy || moving?.kind !== 'sql' || moving.profileId === profileId || connection?.status !== 'connected') return;
+    const remaining = tabsForConnection(state).filter((tab) => tab.id !== id);
+    const nextId = state.activeTabId === id ? remaining.at(-1)?.id ?? null : state.activeTabId;
+    const previous = { ...state, activeTabId: nextId, ...remainingPanes(state, remaining, nextId) };
+    set({
+      ...selectConnection(previous, profileId),
+      tabs: state.tabs.map((tab) => tab.id === id ? { ...moving, profileId, context: connection.defaultContext } : tab),
+      tabGroups: withoutTabs(state.tabGroups, [id]),
+    });
+    get().activateTab(id);
+  },
   draggedTabId: null,
   draggedTabWidth: 180,
   setDraggedTabId: (draggedTabId, width) => set({ draggedTabId, ...(width ? { draggedTabWidth: width } : {}) }),
   sidebarWidth: loadSidebarWidth(),
   setSidebarWidth(width) {
     if (!Number.isFinite(width)) return;
-    const sidebarWidth = Math.max(200, Math.min(480, width));
+    const sidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(480, width));
     try { localStorage.setItem('earthql.sidebarWidth', String(sidebarWidth)); } catch { /* Storage may be unavailable. */ }
     set({ sidebarWidth });
   },
@@ -547,11 +843,11 @@ export const useApp = create<AppState>((set, get) => ({
   closedTabs: [],
   reopenClosedTab() {
     const s = get();
-    const last = s.closedTabs.at(-1);
+    const last = s.closedTabs.findLast((tab) => tab.profileId === s.activeProfileId);
     if (!last) return;
     const id = uid();
     const tab = { ...last, id, refreshVersion: undefined } as Tab;
-    set({ closedTabs: s.closedTabs.slice(0, -1) });
+    set({ closedTabs: s.closedTabs.filter((tab) => tab.id !== last.id) });
     get().openTab(tab);
   },
   splitPane: null,
@@ -565,23 +861,24 @@ export const useApp = create<AppState>((set, get) => ({
   },
   openSplit(tabId, side) {
     const s = get();
-    if (!s.tabs.some((tab) => tab.id === tabId)) return;
+    if (!tabsForConnection(s).some((tab) => tab.id === tabId)) return;
     const tabIds = [...new Set([...(s.splitPane?.tabIds ?? []), tabId])];
-    const mainTabs = s.tabs.filter((tab) => !tabIds.includes(tab.id));
+    const mainTabs = tabsForConnection(s).filter((tab) => !tabIds.includes(tab.id));
     const mainTabId = mainTabs.find((tab) => tab.id === (s.splitPane?.mainTabId ?? s.activeTabId))?.id ?? mainTabs.at(-1)?.id ?? null;
     set({ splitPane: { tabId, tabIds, mainTabId, side }, focusedPane: 'split' });
     get().activateTab(tabId);
   },
   moveTabToPane(tabId, pane) {
     const s = get();
-    if (!s.splitPane || !s.tabs.some((tab) => tab.id === tabId)) return;
+    if (!s.splitPane || !tabsForConnection(s).some((tab) => tab.id === tabId)) return;
     if (pane === 'split') return get().openSplit(tabId, s.splitPane.side);
     const tabIds = s.splitPane.tabIds.filter((id) => id !== tabId);
     set({ splitPane: tabIds.length ? { ...s.splitPane, tabIds, tabId: tabIds.includes(s.splitPane.tabId) ? s.splitPane.tabId : tabIds.at(-1)!, mainTabId: tabId } : null });
     get().activateTab(tabId);
   },
   closeSplit() {
-    set({ splitPane: null, focusedPane: 'main' });
+    const { activeTabId, splitPane } = get();
+    set({ splitPane: null, focusedPane: 'main', activeTabId: activeTabId ?? splitPane?.tabId ?? null });
   },
   tabGroups: [],
   gridDrafts: {},
@@ -766,47 +1063,93 @@ export const useApp = create<AppState>((set, get) => ({
 
   async connect(profileId) {
     const state = get();
-    if (state.connecting[profileId]) return false;
+    if (state.workspaceBusy || state.connecting[profileId]) return false;
+    const attempt = { stopping: false };
+    connectionAttempts.set(profileId, attempt);
     set((s) => ({ connecting: { ...s.connecting, [profileId]: true }, connectErrors: { ...s.connectErrors, [profileId]: undefined } }));
     const reconnectStarted = state.connections[profileId] ? performance.now() : undefined;
     try {
-      const connection = await (state.connections[profileId] ? api.connection.reconnect(profileId) : api.connection.open(profileId));
-      set((s) => opened(s, profileId, connection));
+      const pending = state.workspaceUnavailable.find(({ sessionId }) => sessionId === profileId);
+      const connection = await (state.connections[profileId] ? api.connection.reconnect(profileId) :
+        pending?.scope ? api.connection.open(pending.profileId, { sessionId: profileId, scope: pending.scope }) :
+        api.connection.open(profileId));
+      if (connectionAttempts.get(profileId) !== attempt) return false;
+      set((s) => ({ ...opened(s, profileId, connection), workspaceUnavailable: s.workspaceUnavailable.filter(({ sessionId }) => sessionId !== profileId) }));
       return true;
     } catch (e) {
-      set((s) => ({ connectErrors: { ...s.connectErrors, [profileId]: errorInfo(e) } }));
+      const info = errorInfo(e);
+      if (connectionAttempts.get(profileId) === attempt && info.category !== 'cancelled') {
+        set((s) => ({ connectErrors: { ...s.connectErrors, [profileId]: info } }));
+      }
       return false;
     } finally {
       if (reconnectStarted !== undefined) {
         const remaining = 450 - (performance.now() - reconnectStarted);
         if (remaining > 0) await new Promise<void>((resolve) => setTimeout(resolve, remaining));
       }
-      set((s) => ({ connecting: { ...s.connecting, [profileId]: false } }));
+      if (connectionAttempts.get(profileId) === attempt) {
+        connectionAttempts.delete(profileId);
+        set((s) => ({ connecting: { ...s.connecting, [profileId]: false } }));
+      }
+    }
+  },
+
+  async stopConnecting(sessionId) {
+    const attempt = connectionAttempts.get(sessionId);
+    if (!attempt || attempt.stopping) return;
+    attempt.stopping = true;
+    try {
+      if (await api.connection.cancelOpen(sessionId) && connectionAttempts.get(sessionId) === attempt) {
+        connectionAttempts.delete(sessionId);
+        set((s) => ({ connecting: { ...s.connecting, [sessionId]: false } }));
+      }
+    } catch (failure) {
+      get().toast('error', errorInfo(failure).message);
+    } finally {
+      attempt.stopping = false;
     }
   },
 
   async openSeparate(sessionId, name) {
-    const connection = await api.connection.openSeparate(sessionId, name);
-    set((s) => opened(s, connection.sessionId, connection));
+    const state = get();
+    if (state.workspaceBusy || state.connecting[sessionId]) return;
+    set({ connecting: { ...state.connecting, [sessionId]: true } });
+    try {
+      const connection = await api.connection.openSeparate(sessionId, name);
+      set((s) => opened(s, connection.sessionId, connection));
+    } finally {
+      set((s) => ({ connecting: { ...s.connecting, [sessionId]: false } }));
+    }
   },
 
   async disconnect(sessionId) {
-    if (!await canDisconnect(get(), [sessionId])) return;
+    if (get().workspaceBusy || !await canDisconnect(get(), [sessionId]) || get().workspaceBusy) return;
+    const operation = uid();
+    get().setWorkspaceOperation(operation, true);
     try {
       await api.connection.close(sessionId);
       set((s) => disconnected(s, [sessionId]));
     } catch (e) {
       get().toast('error', errorInfo(e).message);
+    } finally {
+      get().setWorkspaceOperation(operation, false);
     }
   },
 
   async disconnectProfile(profileId) {
     const current = get();
     const ids = Object.keys(current.connections).filter((id) => current.connections[id].profileId === profileId);
-    if (!await canDisconnect(current, ids)) return false;
-    await api.connection.closeProfile(profileId);
-    set((s) => disconnected(s, Object.keys(s.connections).filter((id) => s.connections[id].profileId === profileId)));
-    return true;
+    if (current.workspaceBusy || !await canDisconnect(current, ids) || get().workspaceBusy) return false;
+    const operation = uid();
+    get().setWorkspaceOperation(operation, true);
+    try {
+      await api.connection.closeProfile(profileId);
+      set((s) => disconnected(s, [...Object.keys(s.connections).filter((id) => s.connections[id].profileId === profileId),
+        ...s.workspaceUnavailable.filter((item) => item.profileId === profileId).map(({ sessionId }) => sessionId)]));
+      return true;
+    } finally {
+      get().setWorkspaceOperation(operation, false);
+    }
   },
 
   markLost(profileId) {
@@ -818,13 +1161,14 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   setActiveProfile(id) {
-    set({ activeProfileId: id });
+    set((s) => selectConnection(s, id));
   },
 
-  openTab(tab) {
+  openTab(tab, forceNew = false) {
+    if (get().activeProfileId !== tab.profileId) get().setActiveProfile(tab.profileId);
     const s = get();
     // A foreign-key link opens a separate tab so it cannot overwrite another tab's filters or drafts.
-    if (tab.kind === 'table' && !tab.initialFilters?.length) {
+    if (!forceNew && tab.kind === 'table' && !tab.initialFilters?.length) {
       const existing = s.tabs.find((t) => t.kind === 'table' && t.profileId === tab.profileId && !t.initialFilters?.length
         && JSON.stringify(t.object) === JSON.stringify(tab.object));
       if (existing) {
@@ -840,7 +1184,7 @@ export const useApp = create<AppState>((set, get) => ({
       }
     }
     const preview = tab.kind !== 'sql' && tab.preview !== false;
-    const replaced = preview ? s.tabs.find((t) => t.preview && !s.gridDrafts[t.id] && !s.unsavedStructureTabs[t.id]
+    const replaced = preview ? s.tabs.find((t) => t.profileId === tab.profileId && t.preview && !s.gridDrafts[t.id] && !s.unsavedStructureTabs[t.id]
       && (s.splitPane?.tabIds.includes(t.id) ?? false) === (s.focusedPane === 'split' && !!s.splitPane)) : undefined;
     const id = tab.id ?? uid();
     const newTab = { ...tab, id, preview } as Tab;
@@ -859,6 +1203,14 @@ export const useApp = create<AppState>((set, get) => ({
 
   keepTab(id) {
     set((s) => ({ tabs: s.tabs.map((tab) => tab.id === id && tab.preview ? { ...tab, preview: false } : tab) }));
+  },
+
+  setTableBrowse(id, browse) {
+    set((s) => ({ tabs: s.tabs.map((tab) => tab.id === id && tab.kind === 'table' ? { ...tab, browse } : tab) }));
+  },
+
+  setCreateDraft(id, draft) {
+    set((s) => ({ tabs: s.tabs.map((tab) => tab.id === id && tab.kind === 'create' ? { ...tab, draft } : tab) }));
   },
 
   setTableView(id, view) {
@@ -882,17 +1234,12 @@ export const useApp = create<AppState>((set, get) => ({
     if (ids.some((id) => current.gridDrafts[id]?.saving || current.unsavedStructureTabs[id] === 'saving')) return current.toast('info', 'Wait for the cell changes to finish saving.');
     tabs = current.tabs.filter((tab) => !closing.has(tab.id));
     const activeIndex = current.tabs.findIndex((tab) => tab.id === current.activeTabId);
-    const previousProfileId = current.tabs[activeIndex]?.profileId;
-    // Closing a tab never switches the active connection by itself: stay on another tab for the same
-    // connection (closest to where the active tab was) when one remains, and only fall back to a
-    // different connection's tab once none of the previous connection's tabs are left open.
+    const previousProfileId = current.activeProfileId;
     const sameProfile = tabs
       .filter((tab) => tab.profileId === previousProfileId)
       .sort((a, b) => Math.abs(current.tabs.indexOf(a) - activeIndex) - Math.abs(current.tabs.indexOf(b) - activeIndex));
-    const active = tabs.find((tab) => tab.id === (keepId ?? current.activeTabId))
-      ?? sameProfile[0]
-      ?? current.tabs.slice(Math.max(0, activeIndex)).find((tab) => !closing.has(tab.id))
-      ?? tabs.at(-1);
+    const active = tabs.find((tab) => tab.profileId === previousProfileId && tab.id === (keepId ?? current.activeTabId))
+      ?? (activeIndex >= 0 ? sameProfile[0] : undefined);
     const tabGroups = withoutTabs(current.tabGroups, ids);
     const closedNow = current.tabs.filter((tab) => closing.has(tab.id));
     set({
@@ -900,8 +1247,9 @@ export const useApp = create<AppState>((set, get) => ({
       activeTabId: active?.id ?? null,
       ...(active && active.id !== current.activeTabId ? { activeProfileId: active.profileId } : {}),
       gridDrafts: Object.fromEntries(Object.entries(current.gridDrafts).filter(([id]) => !closing.has(id))),
+      unsavedStructureTabs: Object.fromEntries(Object.entries(current.unsavedStructureTabs).filter(([id]) => !closing.has(id))),
       tabGroups: active ? expandGroupOf(tabGroups, active.id) : tabGroups,
-      ...remainingPanes(current, tabs, active?.id ?? null),
+      ...remainingPanes(current, tabs.filter((tab) => tab.profileId === previousProfileId), active?.id ?? null),
       closedTabs: [...current.closedTabs, ...closedNow].slice(-MAX_CLOSED_TABS),
     });
   },
@@ -932,6 +1280,7 @@ export const useApp = create<AppState>((set, get) => ({
   activateTab(id) {
     const t = get().tabs.find((x) => x.id === id);
     if (!t) return;
+    if (t.profileId !== get().activeProfileId) get().setActiveProfile(t.profileId);
     set((s) => ({ activeTabId: id, activeProfileId: t.profileId, tabGroups: expandGroupOf(s.tabGroups, id),
       focusedPane: s.splitPane?.tabIds.includes(id) ? 'split' : 'main',
       splitPane: s.splitPane ? s.splitPane.tabIds.includes(id) ? { ...s.splitPane, tabId: id } : { ...s.splitPane, mainTabId: id } : null,
@@ -1003,6 +1352,7 @@ export const useApp = create<AppState>((set, get) => ({
       profileId,
       title: title ?? `Query ${n}`,
       initialSql: sql,
+      rowLimit: get().defaultRowLimit,
       context: context ?? conn?.defaultContext ?? {},
     });
   },
@@ -1023,6 +1373,16 @@ export const useApp = create<AppState>((set, get) => ({
     setTimeout(() => get().dismissToast(id), kind === 'error' ? 7000 : 4000);
   },
 }));
+
+useApp.subscribe((state, previous) => {
+  if (state.workspaceBusy) return;
+  if (state.tabs === previous.tabs && state.connections === previous.connections && state.activeProfileId === previous.activeProfileId &&
+    state.activeTabId === previous.activeTabId && state.splitPane === previous.splitPane && state.focusedPane === previous.focusedPane &&
+    state.tabGroups === previous.tabGroups && state.closedTabs === previous.closedTabs &&
+    state.sidebarConnectionOrder === previous.sidebarConnectionOrder) return;
+  clearTimeout(workspaceSaveTimer);
+  if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') workspaceSaveTimer = setTimeout(() => useApp.getState().flushWorkspace(), 300);
+});
 
 appearance?.addEventListener('change', () => {
   const { theme, autoThemes } = useApp.getState();

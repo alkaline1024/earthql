@@ -9,7 +9,7 @@ function ChevronDown() {
 }
 
 /** Open state + click-outside/Escape dismissal for a menu anchored under a toolbar button. */
-function useAnchoredMenu() {
+export function useAnchoredMenu() {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -70,6 +70,7 @@ export function SplitButton({
   disabled,
   className,
   menuLabel,
+  menuClassName,
   align = 'left',
   children,
 }: {
@@ -79,6 +80,7 @@ export function SplitButton({
   disabled?: boolean;
   className?: string;
   menuLabel: string;
+  menuClassName?: string;
   align?: 'left' | 'right';
   /** Receives `close` — call it from each leaf item's onClick after running the action. */
   children: (close: () => void) => ReactNode;
@@ -102,7 +104,7 @@ export function SplitButton({
         <ChevronDown />
       </button>
       {open && (
-        <div className={`toolbar-menu${align === 'right' ? ' align-right' : ''}`} role="menu" aria-label={menuLabel}>
+        <div className={`toolbar-menu${align === 'right' ? ' align-right' : ''}${menuClassName ? ` ${menuClassName}` : ''}`} role="menu" aria-label={menuLabel}>
           {children(close)}
         </div>
       )}

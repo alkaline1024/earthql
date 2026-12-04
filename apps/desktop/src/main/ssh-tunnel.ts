@@ -8,7 +8,8 @@ export interface SshTunnel {
   close(): Promise<void>;
 }
 
-export async function openSshTunnel(profile: ConnectionProfile): Promise<SshTunnel> {
+export async function openSshTunnel(profile: ConnectionProfile, signal?: AbortSignal): Promise<SshTunnel> {
+  signal?.throwIfAborted();
   if (profile.driver === 'databricks' || !profile.ssh) throw makeError('config', 'SSH tunneling is unavailable for this connection.');
   const { host, port, user, hostKeyFingerprint } = profile.ssh;
   if (!host.trim() || !user.trim() || !Number.isInteger(port) || port < 1 || port > 65535 ||
@@ -50,10 +51,13 @@ export async function openSshTunnel(profile: ConnectionProfile): Promise<SshTunn
         ssh.off('ready', ready);
         ssh.off('error', failed);
         ssh.off('close', closedEarly);
+        signal?.removeEventListener('abort', cancelled);
       };
       const ready = () => { cleanup(); resolve(); };
       const failed = (error: Error) => { cleanup(); reject(error); };
       const closedEarly = () => { cleanup(); reject(makeError('network', 'SSH connection closed before the tunnel was ready.')); };
+      const cancelled = () => { cleanup(); reject(signal?.reason); };
+      signal?.addEventListener('abort', cancelled, { once: true });
       ssh.once('ready', ready);
       ssh.once('error', failed);
       ssh.once('close', closedEarly);
@@ -72,6 +76,7 @@ export async function openSshTunnel(profile: ConnectionProfile): Promise<SshTunn
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
       throw makeError('network', 'SSH connection closed before the tunnel was ready.');
     }
+    signal?.throwIfAborted();
     const address = server.address();
     if (!address || typeof address === 'string') throw makeError('network', 'SSH tunnel could not open a local listener.');
     return { port: address.port, close };

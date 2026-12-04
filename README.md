@@ -36,6 +36,14 @@ For Databricks, paste an OAuth M2M JDBC URL (`AuthMech=11;Auth_Flow=1`) into **J
 
 PostgreSQL, MySQL and SQL Server profiles can connect through an SSH tunnel using a key loaded in the SSH agent (`SSH_AUTH_SOCK`). Enter the SSH host, user, port and independently verified OpenSSH SHA256 host-key fingerprint. EarthQL rejects a fingerprint mismatch and does not store SSH private keys or passwords. MySQL's Verify certificate mode is not supported through a tunnel; Databricks tunneling is not supported.
 
+## Workspaces
+
+Open the **Workspaces** menu in the lower-left corner to create a named workspace, save a copy of the current workspace, or reopen the latest session. Use a saved workspace’s **⋯** menu or right-click it to rename, duplicate, or delete it. Switch connections in the sidebar to return to each connection’s own tabs. EarthQL saves tab order, groups, split panels, SQL drafts, and the current table view on this Mac. Reopening reconnects to the saved profiles and restores the editors. To run a restored SQL draft, use **Run** in its editor.
+
+**Default Workspace** is always available above **Saved workspaces**. It keeps its own connections and tabs when you switch to a named workspace. To keep a named copy of the current workspace, choose **Save Workspace As…**.
+
+EarthQL starts on **Connections** by default. In **Settings → General → On Startup**, you can choose to automatically open the latest workspace or a selected saved workspace.
+
 ## Move connections between EarthQL and TablePlus
 
 - **TablePlus → EarthQL:** Export in TablePlus for macOS with a file password. Select **Include database passwords** to transfer them. In EarthQL, open **Connections → Import**, enter the file password, and choose the `.tableplusconnection` file. EarthQL saves included database passwords to Keychain for new or matching profiles that need a password. `Connections.plist` imports profile settings only.
@@ -66,7 +74,9 @@ Query history can be filtered by SQL text, status, date, and open connection. Sa
 
 **Explain** shows an estimated plan for the selected or current read-only query on PostgreSQL, MySQL, Databricks, and SQL Server. It does not use `ANALYZE` or execute the query. SQL Server uses an isolated connection and requires SHOWPLAN permission. Connection details show the last-known status and offer a test using a separate connection; this test does not replace the current session.
 
-Connection actions also offer **Schema Compare** and **ER Diagram**. Choose a database and schema to compare object, column, index, and constraint metadata, or view foreign-key relationships. Inaccessible or unsupported metadata is reported as incomplete; comparisons do not generate migrations or compare view definitions and triggers.
+Connection actions include **ER Diagram**. Choose a database and schema, build the diagram, and select one or more tables to show their direct foreign-key relationships. You can also select tables in the sidebar and choose **Show Selected ER Diagram** from the context menu. The diagram opens across the app window with an icon rail on the left for scanning, table selection, relationship information and export. Search the Tables list by name or path without changing the selection; Select all and Clear apply to all tables, including filtered-out ones. Select an icon to open its sidebar, select it again to close the sidebar, or drag the sidebar's right edge to resize it. Use the separate-window button beside the full-window control to move the diagram into its own window without rescanning; its connection must remain open to scan again. Drag table headers to arrange them. Hover or select a relationship to highlight it above other lines. Drag its midpoint handles perpendicular to the segment to adjust its path, drag elsewhere on a segment to add a bend, or reset its points. Drag or scroll the canvas to pan freely; pan mode also lets you drag over tables and lines. Use the zoom controls, fit-to-view, or ⌘ and scroll for 5% zoom steps, and expand a table to see all its columns. **Export as PNG** saves the entire diagram, including off-screen tables, in its current expanded or collapsed state. After saving, open the PNG or reveal it in its folder from the export panel. EarthQL scans the selected tables' schemas to find incoming relationships; referenced columns from external tables are inferred from relationship metadata, and incoming relationships from unscanned schemas are not included. Inaccessible or unsupported metadata is flagged as incomplete. The Databricks driver currently does not provide foreign-key targets, so those relationships cannot be drawn.
+
+Hover over a table or relationship and use its settings icon to customize its appearance. Table display names and table and relationship colors apply only to the current diagram; they do not change the database. They are retained when moving the diagram to a separate window, but not after closing or rescanning it.
 
 ## Production confirmation
 

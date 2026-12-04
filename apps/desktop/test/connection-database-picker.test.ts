@@ -260,3 +260,109 @@ describe('lazy Keychain access', () => {
     await sessions.close(selected.id);
   });
 });
+
+it('updates only the saved query alert level without touching the connection or Keychain', async () => {
+  vi.clearAllMocks();
+  mocks.loadProfiles.mockReturnValue([profile]);
+  const sessions = new SessionManager(() => {});
+  const createConnection = vi.spyOn(sessions, 'createConnection');
+  registerIpc(sessions);
+  const updateAlert = mocks.handlers.get('profiles:setQueryAlertLevel')!;
+  expect(await updateAlert(null, profile.id, 'writes')).toMatchObject({
+    ok: true, value: { profile: { ...profile, queryAlertLevel: 'writes', updatedAt: expect.any(Number) } },
+  });
+  expect(mocks.saveProfiles).toHaveBeenCalledExactlyOnceWith([{ ...profile, queryAlertLevel: 'writes', updatedAt: expect.any(Number) }]);
+  expect(createConnection).not.toHaveBeenCalled();
+  expect(mocks.getSecrets).not.toHaveBeenCalled();
+  expect(mocks.setSecret).not.toHaveBeenCalled();
+
+  expect(await updateAlert(null, profile.id, 'invalid')).toMatchObject({ ok: false });
+  expect(mocks.saveProfiles).toHaveBeenCalledOnce();
+});
+
+describe('restoring scoped workspace connections', () => {
+  const sessionId = 'b98b2a7b-2156-4c43-b405-fd848f76bf0f';
+  const postgres = { ...profile, driver: 'postgres' as const, database: 'postgres' };
+  const mysql = { ...profile, driver: 'mysql' as const };
+  const databricks = {
+    id: 'dbx', name: 'DBX', driver: 'databricks' as const, host: 'host', httpPath: '/sql',
+    authMode: 'access-token' as const, env: profile.env, createdAt: 0, updatedAt: 0,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.handlers.clear();
+    mocks.getSecrets.mockReturnValue({ password: 'stored', accessToken: 'stored' });
+  });
+
+  it.each([profile, postgres, mysql, databricks])('restores the original scope and session ID for $driver', async (selected) => {
+    const kind = selected.driver === 'databricks' ? 'catalog' : 'database';
+    const scope = { kind, name: 'annual_reports' } as const;
+    const target = { ...scope, path: {}, hasChildren: true };
+    const conn = {
+      listChildren: vi.fn().mockResolvedValue([target]),
+      capabilities: vi.fn().mockReturnValue({}),
+      defaultContext: vi.fn().mockReturnValue({ [kind]: scope.name }),
+      close: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ReturnType<SessionManager['createConnection']>;
+    mocks.loadProfiles.mockReturnValue([selected]);
+    const sessions = new SessionManager(() => {});
+    const create = vi.spyOn(sessions, 'createConnection').mockReturnValue(conn);
+    registerIpc(sessions);
+
+    const result = await mocks.handlers.get('connection:open')!(null, selected.id, { sessionId, scope });
+    expect(result).toMatchObject({ ok: true, value: { sessionId, profileId: selected.id, scope, defaultContext: { [kind]: scope.name } } });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ [kind]: scope.name }), expect.any(Object));
+    if (kind === 'catalog') expect(conn.listChildren).toHaveBeenNthCalledWith(2, target);
+    expect(sessions.savedProfileId(sessionId)).toBe(selected.id);
+    await sessions.close(sessionId);
+  });
+
+  it.each([profile, postgres, mysql, databricks])('cancels a pending $driver connection and allows a retry', async (selected) => {
+    mocks.loadProfiles.mockReturnValue([selected]);
+    const sessions = new SessionManager(() => {});
+    const pending = Promise.withResolvers<[]>();
+    const started = Promise.withResolvers<void>();
+    const first = sessions.createConnection(selected, {});
+    const retry = sessions.createConnection(selected, {});
+    vi.spyOn(first, 'listChildren').mockImplementation(() => {
+      started.resolve();
+      return pending.promise;
+    });
+    const closeFirst = vi.spyOn(first, 'close').mockResolvedValue(undefined);
+    vi.spyOn(retry, 'listChildren').mockResolvedValue([]);
+    const closeRetry = vi.spyOn(retry, 'close').mockResolvedValue(undefined);
+    vi.spyOn(sessions, 'createConnection').mockReturnValueOnce(first).mockReturnValueOnce(retry);
+    registerIpc(sessions);
+    const open = mocks.handlers.get('connection:open')!;
+    const stop = mocks.handlers.get('connection:cancelOpen')!;
+
+    const opening = open(null, selected.id);
+    await started.promise;
+    expect(await stop(null, selected.id)).toEqual({ ok: true, value: true });
+    expect(closeFirst).toHaveBeenCalledTimes(1);
+    expect(await open(null, selected.id)).toMatchObject({ ok: true, value: { sessionId: selected.id } });
+
+    pending.resolve([]);
+    expect(await opening).toMatchObject({ ok: false, error: { category: 'cancelled' } });
+    expect(await stop(null, selected.id)).toEqual({ ok: true, value: false });
+    expect(sessions.get(selected.id).conn).toBe(retry);
+    expect(closeRetry).not.toHaveBeenCalled();
+    expect(closeFirst).toHaveBeenCalledTimes(1);
+    await sessions.close(selected.id);
+  });
+
+  it('does not create a session when the saved database is unavailable', async () => {
+    mocks.loadProfiles.mockReturnValue([profile]);
+    const sessions = new SessionManager(() => {});
+    const conn = mssqlDriver.connect(profile, {});
+    vi.spyOn(conn, 'listChildren').mockResolvedValue([]);
+    vi.spyOn(conn, 'close').mockResolvedValue(undefined);
+    vi.spyOn(sessions, 'createConnection').mockReturnValue(conn);
+    registerIpc(sessions);
+    const result = await mocks.handlers.get('connection:open')!(null, profile.id, { sessionId, scope: { kind: 'database', name: 'missing' } });
+    expect(result).toMatchObject({ ok: false, error: { category: 'not_found' } });
+    expect(conn.close).toHaveBeenCalledOnce();
+    expect(() => sessions.get(sessionId)).toThrow();
+  });
+});

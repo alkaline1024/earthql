@@ -1,3 +1,4 @@
+import { isQueryAlertLevel, queryAlertLevel, QUERY_ALERT_OPTIONS } from '../../../shared/query-alerts';
 import { THEME_OPTIONS } from '../themes';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { describePath, DRIVER_LABELS, type ErrorInfo, type ObjectPath, type TreeNode } from '@earthql/core';
@@ -19,6 +20,7 @@ import { effectiveAccelerator, matchesAccelerator } from '../../../shared/keybin
 
 import { QueryLibrary } from './QueryLibrary';
 import { SidebarResizeHandle } from './SidebarResizeHandle';
+import { ContextMenuIcon, ContextMenuItem } from './ContextMenuItem';
 import { ObjectIcon } from './ObjectIcon';
 import { ObjectSearch } from './ObjectSearch';
 import { SchemaTools } from './SchemaTools';
@@ -35,7 +37,7 @@ export function treeNodeFullPath(node: TreeNode): string {
   return describePath(node.hasChildren ? nodePathAsContainer(node) : node.path);
 }
 
-export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?: () => void }) {
+export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }: { hidden?: boolean; onShow?: () => void; onCollapse?: () => void; titlebarControl?: ReactNode }) {
   const sidebarWidth = useApp((s) => s.sidebarWidth);
   const sc = useShortcuts();
   const section = useApp((s) => s.sidebarSection);
@@ -64,7 +66,7 @@ export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?:
   useEffect(() => {
     if (!conn || !summary) return;
     function focusObjectFilter(event: globalThis.KeyboardEvent) {
-      if (event.repeat || document.querySelector('[aria-modal="true"]') ||
+      if (useApp.getState().screen !== 'workspace' || event.repeat || document.querySelector('[aria-modal="true"]') ||
         !matchesAccelerator(event, effectiveAccelerator('sidebar-filter-objects', sc.overrides))) return;
       event.preventDefault();
       onShow?.();
@@ -80,7 +82,7 @@ export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?:
     filterInput.current?.select();
   }, [filterFocusRequest]);
   const [searchConnection, setSearchConnection] = useState<string | null>(null);
-  const [schemaTool, setSchemaTool] = useState<{ profileId: string; mode: 'diagram' | 'compare' } | null>(null);
+  const [schemaTool, setSchemaTool] = useState<string | null>(null);
   const [split, setSplit] = useState<{ sessionId: string; name?: string } | null>(null);
   const [connectionMenu, setConnectionMenu] = useState<{ sessionId: string; x: number; y: number; trigger: HTMLElement; alignRight: boolean; details?: boolean } | null>(null);
   const connectionMenuRef = useRef<HTMLDivElement>(null);
@@ -89,6 +91,7 @@ export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?:
   const menuProfile = profiles.find(({ profile }) => profile.id === menuConnection?.profileId)?.profile;
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
+  const [savingAlertLevel, setSavingAlertLevel] = useState(false);
 
   useLayoutEffect(() => {
     const element = connectionMenuRef.current;
@@ -116,6 +119,22 @@ export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?:
       window.removeEventListener('blur', close);
     };
   }, [connectionMenu]);
+
+  async function changeAlertLevel(value: string) {
+    if (!menuProfile || !isQueryAlertLevel(value) || savingAlertLevel) return;
+    setSavingAlertLevel(true);
+    try {
+      const { profile } = await api.profiles.setQueryAlertLevel(menuProfile.id, value);
+      useApp.setState((state) => ({
+        profiles: state.profiles.map((entry) => entry.profile.id === profile.id && entry.profile.updatedAt <= profile.updatedAt
+          ? { ...entry, profile } : entry),
+      }));
+    } catch (error) {
+      useApp.getState().toast('error', errorInfo(error).message);
+    } finally {
+      setSavingAlertLevel(false);
+    }
+  }
 
   function openConnectionMenu(event: MouseEvent<HTMLElement>, sessionId: string, details = false) {
     event.preventDefault();
@@ -152,8 +171,9 @@ export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?:
 
   return (
     <aside id="workspace-sidebar" hidden={hidden} className={`sidebar${showSwitcher ? ' sidebar-with-switcher' : ''}`} style={{ width: sidebarWidth }}>
-      <SidebarResizeHandle />
+      <SidebarResizeHandle onCollapse={onCollapse} />
       <div className="sidebar-top drag">
+        {titlebarControl}
         <span className="spacer" />
         <button type="button" className="btn small ghost no-drag" title="Connections" onClick={() => setScreen('connections')}>
           <span className="sidebar-chevron left" aria-hidden="true" /> Connections
@@ -345,6 +365,12 @@ export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?:
               {THEME_OPTIONS.filter((option) => option.group === group).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
             </optgroup>)}
           </select></label>
+          <label className="row sidebar-connection-alert-level">Alert level
+            <select className="select grow" title="Query alert level for this connection" value={queryAlertLevel(menuProfile)}
+              disabled={savingAlertLevel} onChange={(event) => void changeAlertLevel(event.target.value)}>
+              {QUERY_ALERT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
           <div className="row sidebar-connection-details-actions">
             <button type="button" className="btn" onClick={() => { setConnectionMenu(null); void disconnect(connectionMenu.sessionId); }}>Disconnect</button>
             <span className="spacer" />
@@ -381,11 +407,8 @@ export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?:
             setConnectionMenu(null);
           }}>Open Separate Connection…</button>
           <button type="button" role="menuitem" disabled={menuConnection.status !== 'connected'} onClick={() => {
-            setSchemaTool({ profileId: connectionMenu.sessionId, mode: 'diagram' }); setConnectionMenu(null);
+            setSchemaTool(connectionMenu.sessionId); setConnectionMenu(null);
           }}>ER Diagram…</button>
-          <button type="button" role="menuitem" disabled={menuConnection.status !== 'connected'} onClick={() => {
-            setSchemaTool({ profileId: connectionMenu.sessionId, mode: 'compare' }); setConnectionMenu(null);
-          }}>Compare Schemas…</button>
           <button type="button" role="menuitem" disabled={!!connecting[connectionMenu.sessionId]}
             onClick={() => void reconnectConnection(connectionMenu.sessionId)}>Reconnect</button>
           <button type="button" role="menuitem" onClick={() => {
@@ -397,7 +420,7 @@ export function Sidebar({ hidden = false, onShow }: { hidden?: boolean; onShow?:
       {split && <SplitConnectionDialog sessionId={split.sessionId} initialName={split.name} onClose={() => setSplit(null)} />}
       {searchConnection && connections[searchConnection] && <ObjectSearch key={searchConnection} profileId={searchConnection}
         scope={connections[searchConnection].scope} onClose={() => setSearchConnection(null)} />}
-      {schemaTool && connections[schemaTool.profileId] && <SchemaTools profileId={schemaTool.profileId} mode={schemaTool.mode} onClose={() => setSchemaTool(null)} />}
+      {schemaTool && connections[schemaTool] && <SchemaTools profileId={schemaTool} onClose={() => setSchemaTool(null)} />}
     </aside>
   );
 }
@@ -1073,6 +1096,7 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
   const multiple = selectedNodes.length > 1;
   const allTables = selectedNodes.every((item) => item.kind === 'table');
   const [importFormat, setImportFormat] = useState<TableImportFormat | null>(null);
+  const [diagramTables, setDiagramTables] = useState<ObjectPath[] | null>(null);
   const [open, setOpen] = useState(() => depth === 0 && (node.kind === 'database'
     ? useApp.getState().connections[profileId]?.defaultContext.database === node.name
     : node.detail === 'default'));
@@ -1132,8 +1156,23 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
     setMenu(null);
     if (allTables && (action !== 'clone' || !multiple)) selection.action(action, selectedNodes);
   }
+  function copyTreeSelection(fullPath: boolean) {
+    const nodes = node.hasChildren ? [node] : selectedNodes;
+    const text = nodes.map((item) => fullPath ? treeNodeFullPath(item) : item.name).join('\n');
+    setMenu(null);
+    rowRef.current?.focus();
+    void navigator.clipboard.writeText(text).catch((error) => useApp.getState().toast('error', errorInfo(error).message));
+  }
+
   function tableShortcut(event: KeyboardEvent<HTMLElement>) {
-    if (node.kind !== 'table' || event.repeat) return;
+    if (node.kind !== 'table' || event.repeat || event.nativeEvent.isComposing) return;
+    const copyFullPath = matchesAccelerator(event, effectiveAccelerator('table-copy-full-path', sc.overrides));
+    if (copyFullPath || matchesAccelerator(event, effectiveAccelerator('sys-copy', sc.overrides))) {
+      event.preventDefault();
+      event.stopPropagation();
+      copyTreeSelection(copyFullPath);
+      return;
+    }
     const action = matchesAccelerator(event, effectiveAccelerator('table-delete', sc.overrides)) ? 'delete'
       : matchesAccelerator(event, effectiveAccelerator('table-truncate', sc.overrides)) ? 'truncate' : null;
     if (!action) return;
@@ -1168,6 +1207,11 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
         }}
         onDragEnd={() => selection.setDraggedNodes(null)}
         tabIndex={0}
+        onCopy={(event) => {
+          if (node.kind !== 'table') return;
+          event.clipboardData.setData('text/plain', selectedNodes.map((item) => item.name).join('\n'));
+          event.preventDefault();
+        }}
         onKeyDown={(event) => {
           tableShortcut(event);
           if (event.key === 'Enter') { event.preventDefault(); if (node.hasChildren) setOpen((current) => !current); else openObject('data', selectedNodes); }
@@ -1196,76 +1240,76 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
         <span className={`chev${open ? ' open' : ''}`}>{node.hasChildren ? '▶' : ''}</span>
         <span className="ico"><ObjectIcon kind={node.kind} /></span>
         <span className="name">{node.name}</span>
-        {isPinned && <span className="pin-ico" role="img" aria-label="Pinned" title="Pinned to top">📌</span>}
+        {isPinned && <span className="pin-ico" role="img" aria-label="Pinned" title="Pinned to top">
+          <span className="classic-glyph" aria-hidden="true">📌</span>
+          <span className="modern-glyph"><ContextMenuIcon name="pin" /></span>
+        </span>}
         {detail && <span className="detail">{detail}</span>}
         {(saving || unsaved) && <SaveIndicator saving={saving} />}
       </div>
       {menu && (
         <TableTreeContextMenu position={menu} width={node.hasChildren ? 220 : 270}
           onClose={() => setMenu(null)} onEscape={() => rowRef.current?.focus()} onKeyDown={tableShortcut}>
+          {!node.hasChildren && <ContextMenuItem icon="pin" label={allSelectedPinned ? 'Unpin' : 'Pin to top'}
+            onClick={() => (setMenu(null), setTablePinned(pinProfileId, selectedNodes, !allSelectedPinned))} />}
+          {!node.hasChildren && <ContextSubmenu label="Open" icon={<ContextMenuIcon name="open" />}>
+            <ContextMenuItem icon="data" label="Data" onClick={() => (setMenu(null), openObject('data', selectedNodes))} />
+            <ContextMenuItem icon="structure" label="Structure" onClick={() => (setMenu(null), openObject('structure', selectedNodes))} />
+          </ContextSubmenu>}
+          {(!node.hasChildren || tableContainer) && <>
+            {!node.hasChildren && <div className="conn-menu-separator" role="separator" />}
+            <ContextSubmenu label="Groups" icon={<ContextMenuIcon name="groups" />}>
+              <TableGroupMenu nodes={node.hasChildren ? [] : selectedNodes}
+                node={node.hasChildren ? undefined : node} scope={tableGroupContainer(container)} onClose={() => setMenu(null)} />
+            </ContextSubmenu>
+            <div className="conn-menu-separator" role="separator" />
+          </>}
+          <ContextMenuItem icon="sql" label="New SQL Query here" onClick={() => (setMenu(null), newSqlTab(profileId, '', sqlContext()))} />
           {!node.hasChildren && (
             <>
-              <MenuItem label="Open data" onClick={() => (setMenu(null), openObject('data', selectedNodes))} />
-              <MenuItem label="Open structure" onClick={() => (setMenu(null), openObject('structure', selectedNodes))} />
-            </>
-          )}
-          {(!node.hasChildren || tableContainer) && <TableGroupMenu nodes={node.hasChildren ? [] : selectedNodes}
-            node={node.hasChildren ? undefined : node} scope={tableGroupContainer(container)} onClose={() => setMenu(null)} />}
-          <MenuItem label="New SQL Query here" onClick={() => (setMenu(null), newSqlTab(profileId, '', sqlContext()))} />
-          {!node.hasChildren && (
-            <>
-              <MenuItem label={allSelectedFavorite ? 'Remove from Bookmarks' : 'Add to Bookmarks'}
+              <ContextMenuItem icon="bookmark" label={allSelectedFavorite ? 'Remove from Bookmarks' : 'Add to Bookmarks'}
                 onClick={() => (setMenu(null), setTableFavorites(pinProfileId, selectedNodes, !allSelectedFavorite))} />
-              <MenuItem label={allSelectedPinned ? 'Unpin' : 'Pin to top'}
-                onClick={() => (setMenu(null), setTablePinned(pinProfileId, selectedNodes, !allSelectedPinned))} />
+              {node.kind === 'table' && <ContextMenuItem icon="diagram" label="Show Selected ER Diagram" disabled={!allTables}
+                onClick={() => { setMenu(null); setDiagramTables(selectedNodes.map((item) => item.path as ObjectPath)); }} />}
             </>
           )}
-          <MenuItem label={multiple && !node.hasChildren ? 'Copy full paths' : 'Copy full path'} onClick={() => {
-            setMenu(null);
-            const paths = node.hasChildren ? [node] : selectedNodes;
-            void navigator.clipboard.writeText(paths.map(treeNodeFullPath).join('\n')).catch((error) => useApp.getState().toast('error', errorInfo(error).message));
-          }} />
+          {node.kind !== 'table' && <ContextMenuItem icon="path" label={multiple && !node.hasChildren ? 'Copy full paths' : 'Copy full path'}
+            onClick={() => copyTreeSelection(true)} />}
           {node.kind === 'database' && conn?.status === 'connected' && !conn.scope && (
-            <button type="button" role="menuitem" disabled={isDefaultDatabase} onClick={() => { setMenu(null); void setDefaultDatabase(); }}>
-              Set as default
-            </button>
+            <ContextMenuItem icon="default" label="Set as default" disabled={isDefaultDatabase}
+              onClick={() => { setMenu(null); void setDefaultDatabase(); }} />
           )}
           {onSeparate && (node.kind === 'database' || node.kind === 'catalog') && (
-            <MenuItem label="Open in Separate Connection…" onClick={() => { setMenu(null); onSeparate(node.name); }} />
+            <ContextMenuItem icon="connection" label="Open in Separate Connection…" onClick={() => { setMenu(null); onSeparate(node.name); }} />
           )}
           {canCreateHere && (
-            <MenuItem label="Create table…" onClick={() => (setMenu(null), openTab({ kind: 'create', profileId, container }))} />
+            <ContextMenuItem icon="create" label="Create table…" onClick={() => (setMenu(null), openTab({ kind: 'create', profileId, container }))} />
           )}
           {!node.hasChildren && <>
             <div className="conn-menu-separator" role="separator" />
-            {node.kind === 'table' && <ContextSubmenu label="Import Table" disabled={multiple}>
-              <button role="menuitem" onClick={() => { setMenu(null); setImportFormat('csv'); }}>From CSV…</button>
-              <button role="menuitem" onClick={() => { setMenu(null); setImportFormat('json'); }}>From JSON…</button>
-              <button role="menuitem" onClick={() => { setMenu(null); setImportFormat('sql'); }}>From SQL Dump…</button>
+            {node.kind === 'table' && <ContextSubmenu label="Import Table" icon={<ContextMenuIcon name="import" />} disabled={multiple}>
+              <ContextMenuItem icon="file" label="From CSV…" onClick={() => { setMenu(null); setImportFormat('csv'); }} />
+              <ContextMenuItem icon="file" label="From JSON…" onClick={() => { setMenu(null); setImportFormat('json'); }} />
+              <ContextMenuItem icon="file" label="From SQL Dump…" onClick={() => { setMenu(null); setImportFormat('sql'); }} />
             </ContextSubmenu>}
-            <MenuItem label={`Export ${selectedNodes.length} ${selectedNodes.length === 1 ? 'Table' : 'Tables'}…`} onClick={() => { setMenu(null); selection.export(selectedNodes); }} />
+            <ContextMenuItem icon="export" label={`Export ${selectedNodes.length} ${selectedNodes.length === 1 ? 'Table' : 'Tables'}…`} onClick={() => { setMenu(null); selection.export(selectedNodes); }} />
           </>}
           {node.kind === 'table' && <>
             <div className="conn-menu-separator" role="separator" />
-            <MenuItem label={multiple ? 'Copy names' : 'Copy name'} onClick={() => {
-              setMenu(null);
-              void navigator.clipboard.writeText(selectedNodes.map((item) => item.name).join('\n')).catch((error) => useApp.getState().toast('error', errorInfo(error).message));
-            }} />
-            <button role="menuitem" disabled={multiple} onClick={() => beginAction('clone')}>Clone…</button>
-            <button role="menuitem" disabled={!allTables} className="destructive table-action-menuitem" aria-keyshortcuts={sc.aria('table-truncate')} onClick={() => beginAction('truncate')}><span>{multiple ? `Truncate ${selectedNodes.length} Tables…` : 'Truncate…'}</span><Kbd id="table-truncate" /></button>
-            <button role="menuitem" disabled={!allTables} className="destructive table-action-menuitem" aria-keyshortcuts={sc.aria('table-delete')} onClick={() => beginAction('delete')}><span>{multiple ? `Delete ${selectedNodes.length} Tables…` : 'Delete…'}</span><Kbd id="table-delete" /></button>
+            <ContextMenuItem icon="copy" label={multiple ? 'Copy names' : 'Copy name'} shortcut="sys-copy" onClick={() => copyTreeSelection(false)} />
+            <ContextMenuItem icon="path" label={multiple ? 'Copy full paths' : 'Copy full path'} shortcut="table-copy-full-path" onClick={() => copyTreeSelection(true)} />
+            <ContextMenuItem icon="clone" label="Clone…" disabled={multiple} onClick={() => beginAction('clone')} />
+            <ContextMenuItem icon="truncate" label={multiple ? `Truncate ${selectedNodes.length} Tables…` : 'Truncate…'}
+              disabled={!allTables} destructive shortcut="table-truncate" onClick={() => beginAction('truncate')} />
+            <ContextMenuItem icon="delete" label={multiple ? `Delete ${selectedNodes.length} Tables…` : 'Delete…'}
+              disabled={!allTables} destructive shortcut="table-delete" onClick={() => beginAction('delete')} />
           </>}
-          {node.hasChildren && <MenuItem label="Refresh" onClick={() => (setMenu(null), refreshTree(profileId, container), setOpen(true))} />}
+          {node.hasChildren && <ContextMenuItem icon="refresh" label="Refresh" onClick={() => (setMenu(null), refreshTree(profileId, container), setOpen(true))} />}
         </TableTreeContextMenu>
       )}
       {importFormat && <TableImportDialog profileId={profileId} object={node.path as ObjectPath} format={importFormat} onClose={() => setImportFormat(null)} />}
+      {diagramTables && <SchemaTools profileId={profileId} initialTables={diagramTables} onClose={() => setDiagramTables(null)} />}
       {open && node.hasChildren && <TreeChildren profileId={profileId} parent={node} depth={depth + 1} filter={filter} />}
     </>
-  );
-}
-
-function MenuItem({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button type="button" role="menuitem" onClick={onClick}>{label}</button>
   );
 }

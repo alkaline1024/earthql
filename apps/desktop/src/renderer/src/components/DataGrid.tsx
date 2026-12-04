@@ -14,9 +14,10 @@ import {
   type ResultColumn,
   type Sort,
 } from '@earthql/core';
+import { ContextMenuIcon, ContextMenuItem } from './ContextMenuItem';
 import { ContextSubmenu } from './ContextSubmenu';
 import { Modal, plural } from './common';
-import { Kbd, Keys, useShortcuts } from './Shortcut';
+import { useShortcuts } from './Shortcut';
 import { GRID_COPY_FORMATS, effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
 import { copyGridRows, gridRowsFromText, type GridRowsClipboard } from '../grid-clipboard';
 import { useApp } from '../store';
@@ -135,6 +136,7 @@ export function DataGrid({
   emptyText = 'No rows',
   editing,
   onRefresh,
+  showRefreshShortcut = false,
   onExportPage,
   tableActions,
   cellLinks,
@@ -156,6 +158,8 @@ export function DataGrid({
   editing?: GridEditing;
   /** Shown as "Refresh" in the context menu; omit to hide it. */
   onRefresh?(): void;
+  /** Show the tab-refresh binding when it invokes the same action. */
+  showRefreshShortcut?: boolean;
   /** Shown as "Export current page…"; omit to hide it. */
   onExportPage?(): void;
   /** Row/table-level actions; omit entirely for read-only results (e.g. SQL query output). */
@@ -606,8 +610,9 @@ export function DataGrid({
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).filter(
-      (button) => button.closest('[role="menu"]') === event.currentTarget,
+    const root = (event.target as HTMLElement).closest('[role="menu"]') ?? event.currentTarget;
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).filter(
+      (button) => button.closest('[role="menu"]') === root,
     );
     const index = buttons.findIndex((button) => button === document.activeElement);
     if (event.key === 'Home') buttons[0]?.focus();
@@ -619,13 +624,15 @@ export function DataGrid({
   const selectedRows = rangeRowIndexes();
   const selectedCellCount = rangeBounds ? (rangeBounds.r2 - rangeBounds.r1 + 1) * (rangeBounds.c2 - rangeBounds.c1 + 1) : 0;
   const canEditFocus = !!editing && !!sel && editing.canEdit(sel.r, sel.c);
+  const showValueActions = !!editing && !tableActions?.structureLabel;
+  const showRowActions = !!tableActions?.onAddRow ||
+    (!!tableActions?.onDuplicateRows && (!tableActions.structureLabel || selectedRows.length > 0));
   function copyAsItems(scope: 'rows' | 'cells') {
     return GRID_COPY_FORMATS.filter(({ format }) => format !== 'insert' || tableActions?.onFormatInsert).map(({ format, label }) => (
       <span key={format} style={{ display: 'contents' }}>
         {(format === 'csv' || format === 'insert') && <div className="conn-menu-separator" role="separator" />}
-        <button type="button" role="menuitem" aria-keyshortcuts={sc.aria(`grid-copy-${scope}-${format}`)} onClick={() => invoke(() => void copyAs(format, scope))}>
-          <span>{label}</span><Kbd id={`grid-copy-${scope}-${format}`} />
-        </button>
+        <ContextMenuItem icon={format === 'insert' ? 'sql' : 'file'} label={label} shortcut={`grid-copy-${scope}-${format}`}
+          onClick={() => invoke(() => void copyAs(format, scope))} />
       </span>
     ));
   }
@@ -827,107 +834,87 @@ export function DataGrid({
       </div>
       {menu && (
         <div className="tab-context-menu grid-context-menu" ref={menuRef} role="menu" aria-label="Cell actions" onKeyDown={onMenuKey}>
-          <button type="button" role="menuitem" disabled={!sel} onClick={() => invoke(() => sel && openCell(sel.r, sel.c))}>
-            <span>Quick Look Editor</span><Keys keys="⌘↵" />
-          </button>
-          {tableActions?.structureLabel && tableActions.onAddRow && <button type="button" role="menuitem" onClick={() => invoke(tableActions.onAddRow!)}>New {tableActions.structureLabel}</button>}
-          {tableActions?.structureLabel && tableActions.onDuplicateRows && selectedRows.length > 0 && <button type="button" role="menuitem"
-            onClick={() => invoke(() => tableActions.onDuplicateRows!(selectedRows))}>Duplicate</button>}
-          {editing && !tableActions?.structureLabel && (
-            <ContextSubmenu label="Set Value" disabled={!canEditFocus}>
-              <button type="button" role="menuitem" onClick={() => invoke(() => setSelectedValues(''))}>EMPTY</button>
-              <button type="button" role="menuitem" disabled={!!sel && !editing.nullable(sel.c)} onClick={() => invoke(() => setSelectedValues(null))}>NULL</button>
-              <button type="button" role="menuitem" disabled={!sel || !editing.canDefault?.(sel.r, sel.c)} onClick={() => invoke(() => {
+          {onRefresh && <>
+            <ContextMenuItem icon="refresh" label="Refresh" shortcut={showRefreshShortcut ? 'refresh' : undefined} onClick={() => invoke(onRefresh)} />
+            <div className="conn-menu-separator" role="separator" />
+          </>}
+          {showValueActions && editing && (
+            <ContextSubmenu label="Set Value" icon={<ContextMenuIcon name="edit" />} disabled={!canEditFocus}>
+              <ContextMenuItem icon="empty" label="EMPTY" onClick={() => invoke(() => setSelectedValues(''))} />
+              <ContextMenuItem icon="null" label="NULL" disabled={!!sel && !editing.nullable(sel.c)} onClick={() => invoke(() => setSelectedValues(null))} />
+              <ContextMenuItem icon="default" label="DEFAULT" disabled={!sel || !editing.canDefault?.(sel.r, sel.c)} onClick={() => invoke(() => {
                 if (!rangeBounds) return;
                 for (let r = rangeBounds.r1; r <= rangeBounds.r2; r++) for (let c = rangeBounds.c1; c <= rangeBounds.c2; c++) {
                   if (editing.canDefault?.(r, c)) editing.setDefault?.(r, c);
                 }
-              })}>DEFAULT</button>
+              })} />
             </ContextSubmenu>
           )}
-          {onRefresh && (
-            <>
-              <div className="conn-menu-separator" role="separator" />
-              <button type="button" role="menuitem" onClick={() => invoke(onRefresh)}>Refresh</button>
-            </>
-          )}
-          {editing && !tableActions?.structureLabel && (
-            <>
-              <div className="conn-menu-separator" role="separator" />
-              {tableActions?.onPasteRows && <button type="button" role="menuitem" aria-keyshortcuts={sc.aria('sys-paste')} onClick={() => invoke(() => void pasteFromClipboard('rows'))}>
-                <span>Paste Rows</span><Kbd id="sys-paste" />
-              </button>}
-              <button type="button" role="menuitem" disabled={!canEditFocus} onClick={() => invoke(() => void pasteFromClipboard('cells'))}>
-                <span>{tableActions?.onPasteRows ? 'Paste Cells' : 'Paste'}</span>{!tableActions?.onPasteRows && <Kbd id="sys-paste" />}
-              </button>
-              <button type="button" role="menuitem" disabled={singleCell} onClick={() => invoke(() => void pasteFromClipboard('fill'))}>
-                <span>Paste to {singleCell ? 'Selected Cells' : plural(selectedCellCount, 'Cell')}</span><Kbd id="grid-paste-fill" />
-              </button>
-              {tableActions?.onAddRow && (
-                <button type="button" role="menuitem" onClick={() => invoke(tableActions.onAddRow!)}>
-                  <span>Add Row</span><Kbd id="grid-add-row" />
-                </button>
-              )}
-              {tableActions?.onDuplicateRows && (
-                <button type="button" role="menuitem" disabled={!selectedRows.length} onClick={() => invoke(() => tableActions.onDuplicateRows!(selectedRows))}>
-                  <span>Duplicate {selectedRows.length ? plural(selectedRows.length, 'Row') : 'Rows'}</span><Kbd id="grid-duplicate-rows" />
-                </button>
-              )}
-            </>
-          )}
-          <div className="conn-menu-separator" role="separator" />
-          <button type="button" role="menuitem" aria-keyshortcuts={sc.aria('sys-copy')} disabled={!rangeBounds} onClick={() => invoke(copyRowsPlain)}>
-            <span>Copy {rangeBounds ? plural(selectedRows.length, 'Row') : 'Rows'}</span><Kbd id="sys-copy" />
-          </button>
-          <ContextSubmenu label={rangeBounds ? `Copy ${plural(selectedRows.length, 'Row')} As` : 'Copy Rows As'} disabled={!rangeBounds}>
-            {copyAsItems('rows')}
+          <ContextSubmenu label="Copy" fitContent icon={<ContextMenuIcon name="copy" />} disabled={!rangeBounds}>
+            <ContextMenuItem icon="copy" label={`Copy ${rangeBounds ? plural(selectedRows.length, 'Row') : 'Rows'}`}
+              shortcut="sys-copy" disabled={!rangeBounds} onClick={() => invoke(copyRowsPlain)} />
+            <ContextSubmenu label={rangeBounds ? `Copy ${plural(selectedRows.length, 'Row')} As` : 'Copy Rows As'}
+              fitContent icon={<ContextMenuIcon name="file" />} disabled={!rangeBounds}>
+              {copyAsItems('rows')}
+            </ContextSubmenu>
+            <ContextMenuItem icon="copy" label={`Copy ${rangeBounds ? plural(selectedCellCount, 'Cell') : 'Selected Cells'}`}
+              disabled={!rangeBounds} onClick={() => invoke(copySelectedCells)} />
+            <ContextSubmenu label={rangeBounds ? `Copy ${plural(selectedCellCount, 'Cell')} As` : 'Copy Selected Cells As'}
+              fitContent icon={<ContextMenuIcon name="file" />} disabled={!rangeBounds}>
+              {copyAsItems('cells')}
+            </ContextSubmenu>
+            <ContextMenuItem icon="data" label="Copy All Column Values" disabled={!sel} onClick={() => invoke(copyAllColumnValues)} />
           </ContextSubmenu>
-          <button type="button" role="menuitem" disabled={!rangeBounds} onClick={() => invoke(copySelectedCells)}>
-            <span>Copy {rangeBounds ? plural(selectedCellCount, 'Cell') : 'Selected Cells'}</span>
-          </button>
-          <ContextSubmenu label={rangeBounds ? `Copy ${plural(selectedCellCount, 'Cell')} As` : 'Copy Selected Cells As'} disabled={!rangeBounds}>
-            {copyAsItems('cells')}
-          </ContextSubmenu>
-          <button type="button" role="menuitem" disabled={!sel} onClick={() => invoke(copyAllColumnValues)}>
-            Copy All Column Values
-          </button>
+          {showValueActions && (
+            <ContextSubmenu label="Paste" icon={<ContextMenuIcon name="paste" />}>
+              {tableActions?.onPasteRows && <ContextMenuItem icon="paste" label="Paste Rows" shortcut="sys-paste"
+                onClick={() => invoke(() => void pasteFromClipboard('rows'))} />}
+              <ContextMenuItem icon="paste" label={tableActions?.onPasteRows ? 'Paste Cells' : 'Paste'}
+                shortcut={tableActions?.onPasteRows ? undefined : 'sys-paste'} disabled={!canEditFocus}
+                onClick={() => invoke(() => void pasteFromClipboard('cells'))} />
+              <ContextMenuItem icon="data" label={`Paste to ${singleCell ? 'Selected Cells' : plural(selectedCellCount, 'Cell')}`}
+                shortcut="grid-paste-fill" disabled={singleCell} onClick={() => invoke(() => void pasteFromClipboard('fill'))} />
+            </ContextSubmenu>
+          )}
+          {showRowActions && <>
+            <div className="conn-menu-separator" role="separator" />
+            {tableActions?.onAddRow && <ContextMenuItem icon="create"
+              label={tableActions.structureLabel ? `New ${tableActions.structureLabel}` : 'Add Row'}
+              shortcut={tableActions.structureLabel ? undefined : 'grid-add-row'} onClick={() => invoke(tableActions.onAddRow!)} />}
+            {tableActions?.onDuplicateRows && (!tableActions.structureLabel || selectedRows.length > 0) && (
+              <ContextMenuItem icon="clone" label={tableActions.structureLabel ? 'Duplicate' : `Duplicate ${selectedRows.length ? plural(selectedRows.length, 'Row') : 'Rows'}`}
+                shortcut={tableActions.structureLabel ? undefined : 'grid-duplicate-rows'} disabled={!selectedRows.length}
+                onClick={() => invoke(() => tableActions.onDuplicateRows!(selectedRows))} />
+            )}
+          </>}
           {tableActions?.onQuickFilter && (
             <>
               <div className="conn-menu-separator" role="separator" />
-              <ContextSubmenu label="Quick Filter" disabled={!sel}>
+              <ContextSubmenu label="Quick Filter" icon={<ContextMenuIcon name="filter" />} disabled={!sel}>
                 {QUICK_FILTER_OPS.map((o) => (
-                  <button type="button" key={o.op} role="menuitem" onClick={() => invoke(() => quickFilter(o.op))}>
-                    {sel ? `${columns[sel.c].name} ${o.label}${o.needsValue ? ` ${JSON.stringify(cellToText(rows[sel.r]?.[sel.c] ?? null, 'NULL'))}` : ''}` : o.label}
-                  </button>
+                  <ContextMenuItem key={o.op} icon="filter"
+                    label={sel ? `${columns[sel.c].name} ${o.label}${o.needsValue ? ` ${JSON.stringify(cellToText(rows[sel.r]?.[sel.c] ?? null, 'NULL'))}` : ''}` : o.label}
+                    onClick={() => invoke(() => quickFilter(o.op))} />
                 ))}
               </ContextSubmenu>
             </>
           )}
+          {(tableActions?.onImport || onExportPage) && <div className="conn-menu-separator" role="separator" />}
           {tableActions?.onImport && (
-            <>
-              <div className="conn-menu-separator" role="separator" />
-              <ContextSubmenu label="Import">
-                <button type="button" role="menuitem" onClick={() => invoke(() => tableActions.onImport!('csv'))}>From CSV…</button>
-                <button type="button" role="menuitem" onClick={() => invoke(() => tableActions.onImport!('json'))}>From JSON…</button>
-                <button type="button" role="menuitem" onClick={() => invoke(() => tableActions.onImport!('sql'))}>From SQL Dump…</button>
-              </ContextSubmenu>
-            </>
+            <ContextSubmenu label="Import" icon={<ContextMenuIcon name="import" />}>
+              <ContextMenuItem icon="file" label="From CSV…" onClick={() => invoke(() => tableActions.onImport!('csv'))} />
+              <ContextMenuItem icon="file" label="From JSON…" onClick={() => invoke(() => tableActions.onImport!('json'))} />
+              <ContextMenuItem icon="sql" label="From SQL Dump…" onClick={() => invoke(() => tableActions.onImport!('sql'))} />
+            </ContextSubmenu>
           )}
-          {onExportPage && <button type="button" role="menuitem" onClick={() => invoke(onExportPage)}>Export current page…</button>}
+          {onExportPage && <ContextMenuItem icon="export" label="Export current page…" onClick={() => invoke(onExportPage)} />}
           {tableActions?.onDeleteRows && (
             <>
               <div className="conn-menu-separator" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="destructive"
-                aria-keyshortcuts={tableActions.structureLabel ? undefined : sc.aria('grid-delete-rows')}
-                disabled={!selectedRows.length}
-                onClick={() => invoke(() => tableActions.onDeleteRows!(selectedRows))}
-              >
-                <span>{tableActions.structureLabel ? 'Drop / Delete' : `Delete ${selectedRows.length ? plural(selectedRows.length, 'Row') : 'Rows'}`}</span>
-                {!tableActions.structureLabel && <Kbd id="grid-delete-rows" />}
-              </button>
+              <ContextMenuItem icon="delete" destructive disabled={!selectedRows.length}
+                label={tableActions.structureLabel ? 'Drop / Delete' : `Delete ${selectedRows.length ? plural(selectedRows.length, 'Row') : 'Rows'}`}
+                shortcut={tableActions.structureLabel ? undefined : 'grid-delete-rows'}
+                onClick={() => invoke(() => tableActions.onDeleteRows!(selectedRows))} />
             </>
           )}
         </div>

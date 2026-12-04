@@ -10,6 +10,7 @@ import { TAB_GROUP_COLORS } from '../tab-groups';
 import { TableActionDialog } from './TableActionDialog';
 import { TableExportDialog } from './TableExportDialog';
 import { TableTreeSelectionContext as Context, useTableTreeSelection } from './table-tree-selection-context';
+import { ContextMenuIcon, ContextMenuItem } from './ContextMenuItem';
 import { ContextSubmenu } from './ContextSubmenu';
 import { Modal, Spinner } from './common';
 
@@ -273,32 +274,28 @@ export function TableGroupMenu({ nodes = [], node, group, scope, onClose }: {
   const current = group ?? (target && selection.groups.find((group) => group.nodeKeys.includes(treeNodeKey(target))));
   const compatible = nodes.every((node) => tableGroupContainer(node.path) === container);
   return <>
-    <div className="conn-menu-separator" role="separator" />
-    {group && <button type="button" role="menuitem" onClick={() => { onClose(); selection.editGroup(group); }}>Edit Group…</button>}
+    {group && <ContextMenuItem icon="edit" label="Edit Group…" onClick={() => { onClose(); selection.editGroup(group); }} />}
     {!group && nodes.some((node) => selection.groups.some((group) => group.nodeKeys.includes(treeNodeKey(node)))) &&
-      <button type="button" role="menuitem" onClick={() => { onClose(); selection.assignGroup(nodes, null); }}>Remove from Group</button>}
-    {!group && nodes.length > 0 && <ContextSubmenu label="Add to Group" disabled={!compatible}>
-      {available.map((group) => <button type="button" role="menuitem" key={group.id}
-        onClick={() => { onClose(); selection.assignGroup(nodes, group.id); }}>
-        <span className="sidebar-table-group-dot" style={{ background: group.color }} />{group.name}
-      </button>)}
+      <ContextMenuItem icon="removeGroup" label="Remove from Group" onClick={() => { onClose(); selection.assignGroup(nodes, null); }} />}
+    {!group && nodes.length > 0 && <ContextSubmenu label="Add to Group" icon={<ContextMenuIcon name="addGroup" />} disabled={!compatible}>
+      {available.map((group) => <ContextMenuItem key={group.id} icon="groups" label={group.name}
+        marker={<span className="sidebar-table-group-dot" style={{ background: group.color }} />}
+        onClick={() => { onClose(); selection.assignGroup(nodes, group.id); }} />)}
       {available.length > 0 && <div className="conn-menu-separator" role="separator" />}
-      <button type="button" role="menuitem" onClick={() => { onClose(); selection.editGroup(null, nodes); }}>New Group…</button>
+      <ContextMenuItem icon="create" label="New Group…" onClick={() => { onClose(); selection.editGroup(null, nodes); }} />
     </ContextSubmenu>}
-    {current && <button type="button" role="menuitem"
-      onClick={() => { onClose(); selection.collapseGroups(!current.collapsed, current.id); }}>
-      {current.collapsed ? 'Expand Group' : 'Collapse Group'}
-    </button>}
-    <button type="button" role="menuitem" disabled={!selection.groups.length}
-      onClick={() => { onClose(); selection.collapseGroups(true); }}>Collapse All Group</button>
-    <button type="button" role="menuitem" disabled={!selection.groups.length}
-      onClick={() => { onClose(); selection.collapseGroups(false); }}>Expand All Group</button>
-    {group && <button type="button" role="menuitem"
-      onClick={() => { onClose(); selection.exportGroups(container, group.id); }}>Export Group…</button>}
-    <button type="button" role="menuitem" disabled={!available.length}
-      onClick={() => { onClose(); selection.exportGroups(container); }}>Export Groups…</button>
-    <button type="button" role="menuitem" onClick={() => { onClose(); selection.importGroups(container); }}>Import Groups…</button>
-    <div className="conn-menu-separator" role="separator" />
+    {current && <ContextMenuItem icon={current.collapsed ? 'expand' : 'collapse'}
+      label={current.collapsed ? 'Expand Group' : 'Collapse Group'}
+      onClick={() => { onClose(); selection.collapseGroups(!current.collapsed, current.id); }} />}
+    <ContextMenuItem icon="collapse" label="Collapse All Group" disabled={!selection.groups.length}
+      onClick={() => { onClose(); selection.collapseGroups(true); }} />
+    <ContextMenuItem icon="expand" label="Expand All Group" disabled={!selection.groups.length}
+      onClick={() => { onClose(); selection.collapseGroups(false); }} />
+    {group && <ContextMenuItem icon="export" label="Export Group…"
+      onClick={() => { onClose(); selection.exportGroups(container, group.id); }} />}
+    <ContextMenuItem icon="export" label="Export Groups…" disabled={!available.length}
+      onClick={() => { onClose(); selection.exportGroups(container); }} />
+    <ContextMenuItem icon="import" label="Import Groups…" onClick={() => { onClose(); selection.importGroups(container); }} />
   </>;
 }
 

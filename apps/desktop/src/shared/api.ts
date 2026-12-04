@@ -22,6 +22,7 @@ import type {
   InsertSpec,
   ObjectPath,
   ObjectPrivileges,
+  QueryAlertLevel,
   QueryPhase,
   ResultColumn,
   Cell,
@@ -185,6 +186,12 @@ export interface UpdateStatus { available: boolean; busy: boolean; downloadPerce
 
 
 export interface EarthQLApi {
+  saveDiagramPng(data: Uint8Array): Promise<SaveSqlFileResult>;
+  openDiagramPng(path: string): Promise<void>;
+  openDiagramWindow(state: import('./diagram-window').DiagramWindowState): Promise<void>;
+  diagramWindowState(): Promise<import('./diagram-window').DiagramWindowState>;
+  diagramWindowReady(): Promise<void>;
+  closeDiagramWindow(): Promise<void>;
   revealFile(path: string): Promise<void>;
   backup: {
     save(settings: BackupSettings): Promise<string | null>;
@@ -193,6 +200,7 @@ export interface EarthQLApi {
   };
   updates: {
     status(): Promise<UpdateStatus>;
+    check(): Promise<boolean>;
     install(): Promise<void>;
     onStatus(cb: (status: UpdateStatus) => void): () => void;
   };
@@ -208,6 +216,7 @@ export interface EarthQLApi {
     postUpdateKeychain(): Promise<string[]>;
     dismissPostUpdateKeychain(): Promise<void>;
     authorizeKeychain(id: string): Promise<void>;
+    setQueryAlertLevel(profileId: string, level: QueryAlertLevel): Promise<ProfileSummary>;
     setDefaultDatabase(profileId: string, database: string): Promise<ProfileSummary>;
     list(): Promise<ProfileSummary[]>;
     importTablePlus(password: string): Promise<ConnectionImportResult | null>;
@@ -220,9 +229,10 @@ export interface EarthQLApi {
     databases(profile: ConnectionProfile, secrets: Secrets): Promise<TreeNode[]>;
   };
   connection: {
-    open(profileId: string): Promise<OpenConnection>;
+    open(profileId: string, scoped?: { sessionId: string; scope: ConnectionScope }): Promise<OpenConnection>;
     openSeparate(sessionId: string, name: string): Promise<OpenConnection>;
     reconnect(sessionId: string): Promise<OpenConnection>;
+    cancelOpen(sessionId: string): Promise<boolean>;
     test(sessionId: string): Promise<TestResult>;
     close(sessionId: string): Promise<void>;
     closeProfile(profileId: string): Promise<void>;
