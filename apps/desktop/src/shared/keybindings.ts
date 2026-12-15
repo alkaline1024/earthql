@@ -74,12 +74,13 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'run', label: 'Run current', menuLabel: 'Run Current', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Enter', command: 'run', note: 'Runs the selection, or the statement under the cursor.' },
   { id: 'run-all', label: 'Run all', menuLabel: 'Run All', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+Enter', command: 'run-all' },
   { id: 'cancel', label: 'Cancel running query', menuLabel: 'Cancel', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+.', command: 'cancel' },
-  { id: 'beautify', label: 'Beautify SQL', menuLabel: 'Beautify', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+I', command: 'beautify', note: 'Formats the entire SQL editor.' },
+  { id: 'beautify', label: 'Beautify SQL', menuLabel: 'Beautify', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Alt+B', command: 'beautify', note: 'Formats the entire SQL editor.' },
   { id: 'uglify', label: 'Uglify SQL', menuLabel: 'Uglify', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+I', command: 'uglify', note: 'Collapses the SQL onto one line.' },
   { id: 'save', label: 'Add to Queries / save', menuLabel: 'Add to Queries', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+S', command: 'save', note: 'Also saves cell edits in a table tab and the open connection form.' },
   { id: 'save-sql-file', label: 'Save SQL as file', menuLabel: 'Save SQL as…', category: 'Query', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+S', command: 'save-sql-file' },
 
   // View
+  { id: 'open-ask-ai', label: 'Toggle Ask AI', category: 'View', kind: 'menu', accelerator: 'CmdOrCtrl+I', command: 'open-ask-ai' },
   { id: 'reconnect', label: 'Reconnect active connection', menuLabel: 'Reconnect', category: 'View', kind: 'menu', accelerator: 'CmdOrCtrl+Shift+R', command: 'reconnect' },
   { id: 'refresh', label: 'Refresh tab', menuLabel: 'Refresh', category: 'View', kind: 'menu', accelerator: 'CmdOrCtrl+R', command: 'refresh' },
   { id: 'split-left', label: 'Split left', menuLabel: 'Split Left', category: 'View', kind: 'menu', accelerator: 'CmdOrCtrl+[', command: 'split-left' },
@@ -131,6 +132,12 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
 
   // Lists & sidebar
   { id: 'sidebar-filter-objects', label: 'Filter tables and views', category: 'Lists & sidebar', kind: 'app', accelerator: 'CmdOrCtrl+Shift+F' },
+  { id: 'ai-send-message', label: 'Send or generate in Ask AI and Edit with AI', category: 'Lists & sidebar', kind: 'fixed', keys: '↵', note: 'When a table suggestion is highlighted, inserts that table.' },
+  { id: 'ai-message-newline', label: 'Insert a newline in AI input', category: 'Lists & sidebar', kind: 'fixed', keys: '⇧↵' },
+  { id: 'ai-table-mention', label: 'Find a table in AI input', category: 'Lists & sidebar', kind: 'fixed', keys: '@' },
+  { id: 'ai-table-mention-move', label: 'Move through AI table suggestions', category: 'Lists & sidebar', kind: 'fixed', keys: '↑ ↓' },
+  { id: 'ai-table-mention-select', label: 'Insert the highlighted table in AI input', category: 'Lists & sidebar', kind: 'fixed', keys: '↵ ⇥' },
+  { id: 'ai-table-mention-close', label: 'Close AI table suggestions', category: 'Lists & sidebar', kind: 'fixed', keys: '⎋' },
   { id: 'list-select-all', label: 'Select all (tables, connections)', category: 'Lists & sidebar', kind: 'fixed', keys: '⌘A' },
   { id: 'list-move', label: 'Move focus', category: 'Lists & sidebar', kind: 'fixed', keys: '↑ ↓' },
   { id: 'list-first-last', label: 'First / last item', category: 'Lists & sidebar', kind: 'fixed', keys: 'Home End' },

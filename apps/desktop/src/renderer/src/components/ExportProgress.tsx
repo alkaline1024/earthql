@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import { api, errorInfo } from '../api';
 import { useApp } from '../store';
 import { Modal } from './common';
@@ -19,7 +20,7 @@ export function ExportProgressModal({ title, summary, rows, total, stopping, onS
 }) {
   return (
     <Modal narrow title={title} onClose={() => undefined} footer={<>
-      <button className="btn" disabled={stopping} onClick={onStop}>{stopping ? 'Stopping…' : 'Stop'}</button>
+      <button className="btn" disabled={stopping} onClick={onStop}><UiLabel>{stopping ? 'Stopping…' : 'Stop'}</UiLabel></button>
       <span className="spacer" />
       <button className="btn primary" onClick={onBackground}>Export in Background</button>
     </>}>
@@ -44,8 +45,8 @@ export function ExportSuccessModal({ path, onClose }: { path?: string; onClose: 
       <p>Export completed successfully</p>
       <div className="export-success-actions">
         {path && <button className="btn primary" autoFocus onClick={() => { void api.revealFile(path).catch((error) => toast('error', errorInfo(error).message)); onClose(); }}>Open containing folder</button>}
-        <button className="btn" onClick={onClose}>Close</button>
-        <button className="btn" onClick={() => { setExportSuccessDialog(false); onClose(); }}>Don’t show this again</button>
+        <button className="btn" onClick={onClose}><UiLabel>Close</UiLabel></button>
+        <button className="btn" onClick={() => { setExportSuccessDialog(false); onClose(); }}><UiLabel>Don’t show this again</UiLabel></button>
       </div>
     </Modal>
   );

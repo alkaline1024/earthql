@@ -1,3 +1,5 @@
+import { useAppMessage } from '../app-language';
+import { UiLabel, AppMessage } from './LocalizedText';
 import { useEffect, useRef, useState } from 'react';
 import { describePath } from '@earthql/core';
 import type { ConnectionScope } from '../../../shared/api';
@@ -7,6 +9,7 @@ import { useApp } from '../store';
 import { Modal, Spinner } from './common';
 
 export function ObjectSearch({ profileId, scope, onClose }: { profileId: string; scope?: ConnectionScope; onClose(): void }) {
+  const text = useAppMessage();
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'objects' | 'columns'>('objects');
   const [matches, setMatches] = useState<ObjectSearchMatch[]>([]);
@@ -40,18 +43,18 @@ export function ObjectSearch({ profileId, scope, onClose }: { profileId: string;
 
   return <Modal title="Search database objects" onClose={onClose}>
     <form className="row" onSubmit={(event) => { event.preventDefault(); void search(); }}>
-      <select className="select" aria-label="Search type" value={mode} disabled={busy}
+      <select className="select" aria-label={text('objectSearch.searchType')} value={mode} disabled={busy}
         onChange={(event) => setMode(event.target.value === 'columns' ? 'columns' : 'objects')}>
-        <option value="objects">Tables and views</option><option value="columns">Columns</option>
+        <option value="objects"><UiLabel>Tables and views</UiLabel></option><option value="columns"><UiLabel>Columns</UiLabel></option>
       </select>
-      <input className="input grow" aria-label="Search text" autoFocus value={query} disabled={busy} onChange={(event) => setQuery(event.target.value)} />
-      {busy ? <button type="button" className="btn" onClick={() => { request.current += 1; setBusy(false); setStopped(true); }}>Stop</button>
-        : <button className="btn primary" disabled={!query.trim()}>Search</button>}
+      <input className="input grow" aria-label={text('objectSearch.searchText')} autoFocus value={query} disabled={busy} onChange={(event) => setQuery(event.target.value)} />
+      {busy ? <button type="button" className="btn" onClick={() => { request.current += 1; setBusy(false); setStopped(true); }}><UiLabel>Stop</UiLabel></button>
+        : <button className="btn primary" disabled={!query.trim()}><UiLabel>Search</UiLabel></button>}
     </form>
-    <p className="muted small">Searches accessible databases and schemas. Column search reads table metadata and may take time.</p>
-    {busy && <p><Spinner /> Searching…</p>}
-    {stopped && <p className="muted">Search stopped; results may be incomplete.</p>}
-    {searched && !busy && !stopped && !matches.length && <p className="muted">No matches found.</p>}
+    <p className="muted small"><AppMessage id="objectSearch.searchesAccessibleDatabasesAndSchemasColumnSearchReads" /></p>
+    {busy && <p><Spinner /> <UiLabel>Searching…</UiLabel></p>}
+    {stopped && <p className="muted"><AppMessage id="objectSearch.searchStoppedResultsMayBeIncomplete" /></p>}
+    {searched && !busy && !stopped && !matches.length && <p className="muted"><UiLabel>No matches found.</UiLabel></p>}
     {!!errors.length && <details><summary>{errors.length} location{errors.length === 1 ? '' : 's'} could not be searched</summary>
       {errors.map((error, index) => <div key={index} className="err">{error}</div>)}
     </details>}

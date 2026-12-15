@@ -2,10 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 // Only these channels are reachable from the renderer.
 const INVOKE = new Set([
+  'localAi:status', 'localAi:selectModel', 'localAi:deleteModel', 'localAi:download', 'localAi:cancelDownload', 'localAi:ask', 'localAi:cancel',
   'activity:settings', 'activity:setEnabled', 'activity:setRandomizeUsername',
   'updates:status', 'updates:check', 'updates:install', 'files:reveal',
   'backup:save', 'backup:open', 'backup:restore',
-  'keybindings:apply',
+  'keybindings:apply', 'appLanguage:apply',
   'profiles:list', 'profiles:postUpdateKeychain', 'profiles:dismissPostUpdateKeychain', 'profiles:authorizeKeychain', 'profiles:setDefaultDatabase', 'profiles:setQueryAlertLevel', 'profiles:save', 'profiles:remove', 'profiles:test', 'profiles:databases',
   'profiles:importTablePlus', 'profiles:exportTablePlus',
   'groupFiles:read', 'groupFiles:save',
@@ -20,6 +21,7 @@ const INVOKE = new Set([
   'export:run', 'export:cancel',
   'diagram:savePng', 'diagram:openPng', 'diagram:openWindow', 'diagram:windowState', 'diagram:windowReady', 'diagram:closeWindow',
   'tableActions:run', 'tableActions:saveStructure',
+  'tableCopy:check', 'tableCopy:run',
   'tableFiles:export', 'tableFiles:read', 'tableFiles:import', 'tableFiles:release', 'tableFiles:cancel',
   'feedback:settings', 'feedback:saveSettings', 'feedback:capture', 'feedback:submit',
 ]);

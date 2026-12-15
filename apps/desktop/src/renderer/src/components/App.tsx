@@ -1,23 +1,30 @@
+import { AppMessage, UiLabel } from './LocalizedText';
+import { formatAppNotice, localizeUiText } from '../../../shared/ui-labels';
+import { useAppLanguage, useAppMessage } from '../app-language';
 import { MaterialIcon } from './MaterialIcon';
 import { redo as redoCodeMirror, undo as undoCodeMirror } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { createPortal, flushSync } from 'react-dom';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CompletionSchema, DriverId, ExecContext } from '@earthql/core';
 import { version as appVersion } from '../../../../package.json';
 import { api, errorInfo, onMenuCommand } from '../api';
-import { connectionName, tabsForConnection, useApp, type Tab } from '../store';
+import { connectionName, profileOf, tabsForConnection, useApp, type Tab } from '../store';
+import { tabContext } from '../local-ai-tab-context';
 import { ConnectionsScreen } from './ConnectionsScreen';
 import { CreateTableTab } from './CreateTableTab';
 import { Sidebar } from './Sidebar';
 import { SqlTab } from './SqlTab';
 import { TableTab } from './TableTab';
-import { TabBar } from './TabBar';
+import { TabBar, tabTitle } from './TabBar';
+import { LocalAiChat } from './LocalAi';
 import { PanelDropPreview } from './PanelDropPreview';
 import { ErrorBoundary } from './ErrorBoundary';
 import { KeychainUpdateDialog } from './KeychainUpdateDialog';
 import { FeedbackDialog } from './FeedbackDialog';
 import { SettingsDialog } from './SettingsDialog';
 import { NotificationsButton } from './NotificationsButton';
+import { AppLanguageMenu } from './LanguageMenu';
 import { ReleaseNotesDialog } from './ReleaseNotesDialog';
 import { UpdateButton } from './UpdateButton';
 import { WorkspacesMenu } from './WorkspacesMenu';
@@ -28,12 +35,35 @@ import { effectiveAccelerator, matchesAccelerator } from '../../../shared/keybin
 
 const releaseNotesSeenKey = `earthql.releaseNotesSeen.${appVersion}`;
 
+function DevCorner() {
+  const [hidden, setHidden] = useState(false);
+  const corner = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!hidden) return;
+    const handleMouseMove = (event: MouseEvent) => {
+      const bounds = corner.current?.getBoundingClientRect();
+      if (bounds && (event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom)) {
+        setHidden(false);
+      }
+    };
+    window.addEventListener('mousemove', handleMouseMove);
+    return () => window.removeEventListener('mousemove', handleMouseMove);
+  }, [hidden]);
+
+  return <div ref={corner} className={`dev-corner${hidden ? ' is-hidden' : ''}`} aria-label="Developer Mode">
+    <span onMouseEnter={() => setHidden(true)}>DEV</span>
+  </div>;
+}
+
 function FooterActions({ onSettings, onKeychain, onFeedback, onReleaseNotes }: {
   onSettings: () => void;
   onKeychain: () => void;
   onFeedback: () => void;
   onReleaseNotes: (trigger: HTMLButtonElement) => void;
 }) {
+  const appMenuLabel = useAppMessage()("app.applicationMenu");
   const { open, setOpen, root } = useAnchoredMenu();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -50,12 +80,12 @@ function FooterActions({ onSettings, onKeychain, onFeedback, onReleaseNotes }: {
   }
 
   return <div className="footer-actions no-drag" ref={root}>
-    <button type="button" className="btn small ghost footer-tooltip" aria-label="Application menu"
-      data-tooltip="Application menu" aria-haspopup="menu" aria-expanded={open} ref={trigger}
+    <button type="button" className="btn small ghost footer-tooltip" aria-label={appMenuLabel}
+      data-tooltip={appMenuLabel} aria-haspopup="menu" aria-expanded={open} ref={trigger}
       onClick={() => setOpen((shown) => !shown)}>
       <MaterialIcon name="menu" />
     </button>
-    {open && <div className="toolbar-menu footer-actions-menu" role="menu" aria-label="Application menu" ref={menu}
+    {open && <div className="toolbar-menu footer-actions-menu" role="menu" aria-label={appMenuLabel} ref={menu}
       onBlur={(event) => { if (!root.current?.contains(event.relatedTarget)) setOpen(false); }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -75,21 +105,21 @@ function FooterActions({ onSettings, onKeychain, onFeedback, onReleaseNotes }: {
       }}>
       <button type="button" role="menuitem" aria-keyshortcuts={sc.aria('open-settings')} onClick={() => choose(onSettings)}>
         <MaterialIcon name="settings" />
-        <span>Settings</span>
+        <span><UiLabel>Settings</UiLabel></span>
       </button>
       <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => choose(onKeychain)}>
         <MaterialIcon name="key" className="keychain-glyph" />
-        <span>Keychain</span>
+        <span><UiLabel>Keychain</UiLabel></span>
       </button>
       <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => choose(onFeedback)}>
         <MaterialIcon name="feedback" />
-        <span>Feedback &amp; Bug report</span>
+        <span><UiLabel>Feedback &amp; Bug report</UiLabel></span>
       </button>
       <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => choose(() => {
         if (trigger.current) onReleaseNotes(trigger.current);
       })}>
         <MaterialIcon name="file" />
-        <span>Release notes</span>
+        <span><UiLabel>Release notes</UiLabel></span>
         <small className="muted">v{appVersion}</small>
       </button>
       <button type="button" role="menuitem" onClick={() => choose(() => {
@@ -98,7 +128,7 @@ function FooterActions({ onSettings, onKeychain, onFeedback, onReleaseNotes }: {
         }).catch((error) => useApp.getState().toast('error', errorInfo(error).message));
       })}>
         <MaterialIcon name="refresh" />
-        <span>Check for updates</span>
+        <span><UiLabel>Check for updates</UiLabel></span>
       </button>
     </div>}
   </div>;
@@ -155,7 +185,73 @@ function MountedTab({ tab, host, visible, active }: { tab: Tab; host: HTMLDivEle
   return (visible || visited) ? createPortal(renderTabContent(tab, active), element) : null;
 }
 
+type AiTabAttachment = { name: string; content: string; profileId: string; driver: DriverId; context: ExecContext };
+
+function WorkspaceAiSidebar({ tab, profileId, open, active, expanded, onToggleExpanded }: {
+  tab?: Tab;
+  profileId?: string;
+  open: boolean;
+  active: boolean;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+}) {
+  const [attachment, setAttachment] = useState<AiTabAttachment>();
+  const [attaching, setAttaching] = useState(false);
+  const [schemaResult, setSchemaResult] = useState<{ key: string; value: CompletionSchema }>();
+  const connectionId = attachment?.profileId ?? tab?.profileId ?? profileId;
+  const connection = useApp((s) => connectionId ? s.connections[connectionId] : undefined);
+  const profile = connectionId ? profileOf(connectionId)?.profile : undefined;
+  const driver = attachment?.driver ?? profile?.driver ?? 'postgres';
+  const source = attachment?.context ?? (tab?.kind === 'sql' ? tab.context : tab?.kind === 'table' ? tab.object : tab?.container) ?? connection?.defaultContext;
+  const context = useMemo(() => ({ catalog: source?.catalog, database: source?.database, schema: source?.schema }),
+    [source?.catalog, source?.database, source?.schema]);
+  const connected = !!connectionId && connection?.status === 'connected' && !!profile;
+  const schemaKey = JSON.stringify([connectionId, context]);
+  const schema = schemaResult?.key === schemaKey ? schemaResult.value : null;
+  useEffect(() => {
+    let alive = true;
+    if (connected && connectionId) {
+      void api.meta.completion(connectionId, context).then((value) => { if (alive) setSchemaResult({ key: schemaKey, value }); }).catch((error) => {
+        if (alive) useApp.getState().toast('error', `Could not load AI schema: ${errorInfo(error).message}`);
+      });
+    }
+    return () => { alive = false; };
+  }, [connected, connectionId, context, schemaKey]);
+
+  async function attachTab() {
+    if (!tab || attaching) return;
+    const tabProfile = profileOf(tab.profileId)?.profile;
+    if (!tabProfile) {
+      useApp.getState().toast('error', 'The tab connection is unavailable.');
+      return;
+    }
+    setAttaching(true);
+    try {
+      const structure = tab.kind === 'table' ? await api.meta.structure(tab.profileId, tab.object) : undefined;
+      const sourceContext = tab.kind === 'sql' ? tab.context : tab.kind === 'table' ? tab.object : tab.container;
+      setAttachment({ name: tabTitle(tab), content: tabContext(tab, structure), profileId: tab.profileId, driver: tabProfile.driver,
+        context: { catalog: sourceContext.catalog, database: sourceContext.database, schema: sourceContext.schema } });
+    } catch (error) {
+      useApp.getState().toast('error', errorInfo(error).message);
+    } finally { setAttaching(false); }
+  }
+
+  const location = [context.catalog, context.database, context.schema ?? schema?.defaultNamespace].filter(Boolean).join('.');
+  return <LocalAiChat id="workspace-ai-sidebar" open={open} active={active} expanded={expanded}
+    sqlPaneId="workspace-main" onToggleExpanded={onToggleExpanded} onOpenConnections={() => useApp.getState().setScreen('connections')}
+    driver={driver} profileId={connectionId ?? ''}
+    context={context} contextLabel={profile ? [profile.name, location].filter(Boolean).join(' / ') : 'Open a connection to use Ask AI'} environment={profile?.env}
+    schema={schema} connected={connected} activeTabName={tab ? tabTitle(tab) : undefined}
+    attachment={attachment} attaching={attaching} onAttach={() => void attachTab()} onRemoveAttachment={() => setAttachment(undefined)}
+    onOpenSql={(sql) => {
+      if (!connectionId || !connected) return useApp.getState().toast('error', 'Open a connection to create a SQL tab.');
+      useApp.getState().newSqlTab(connectionId, sql, context);
+    }} onClose={() => useApp.getState().setAiSidebarOpen(false)} />;
+}
+
 export function App() {
+  const language = useAppLanguage((state) => state.language);
+  useEffect(() => { void api.applyAppLanguage?.(language).catch(() => {}); }, [language]);
   const [keychainOpen, setKeychainOpen] = useState(false);
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(() => {
     try { return localStorage.getItem(releaseNotesSeenKey) !== 'true'; }
@@ -210,14 +306,19 @@ export function App() {
   const [splitHeight, setSplitHeight] = useState<number | null>(null);
   const connectionTabs = tabsForConnection({ tabs, activeProfileId, connectionTabGroups, workspaceUnavailable });
   const activeTab = connectionTabs.find((tab) => tab.id === activeTabId);
+  const aiProfileId = activeTab?.profileId ?? activeProfileId ??
+    Object.keys(connections).find((id) => connections[id].status === 'connected');
+  const aiSidebarOpen = useApp((s) => s.aiSidebarOpen);
+  const [aiExpanded, setAiExpanded] = useState(false);
+
   const formatFooterShortcut = (command: string, id: string) => {
     const shortcut = sc.label(id);
-    return shortcut ? `${shortcut} : ${command}` : '';
+    return shortcut ? `${shortcut} : ${localizeUiText(language, command)}` : '';
   };
   const footerHint = screen === 'connections' ? formatFooterShortcut('New connection', 'new-connection')
     : activeTab?.kind === 'sql' ? formatFooterShortcut('Run current statement', 'run')
     : activeTab?.kind === 'table' ? activeTab.initialView === 'structure'
-      ? formatFooterShortcut('Refresh structure', 'refresh') : '⌘F : Filter rows'
+      ? formatFooterShortcut('Refresh structure', 'refresh') : `⌘F : ${localizeUiText(language, 'Filter rows')}`
     : '';
   const hasWorkspace = useApp((state) => Object.keys(state.connections).length > 0);
   const footerHints = [
@@ -322,6 +423,9 @@ export function App() {
         if (cmd === 'send-feedback') openFeedback();
         if (cmd === 'open-settings') setSettingsOpen(true);
         const s = useApp.getState();
+        if (cmd === 'open-ask-ai' && !document.querySelector('[aria-modal="true"]')) {
+          s.toggleAiSidebar();
+        }
         if (cmd === 'save' && s.screen === 'workspace' && s.activeTabId) s.keepTab(s.activeTabId);
         if (cmd === 'new-connection') {
           s.setScreen('connections');
@@ -368,7 +472,7 @@ export function App() {
 
   const sidebarToggle = (
     <button type="button" className="btn small ghost no-drag workspace-sidebar-toggle footer-tooltip" data-tooltip="Toggle Sidebar"
-      aria-label={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
+      aria-label={localizeUiText(language, sidebarHidden ? 'Show sidebar' : 'Hide sidebar')}
       aria-controls="workspace-sidebar" aria-expanded={!sidebarHidden} ref={sidebarToggleRef}
       onClick={() => { refocusSidebarToggle.current = true; setSidebarHidden((hidden) => !hidden); }}>
       <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor">
@@ -377,12 +481,22 @@ export function App() {
     </button>
   );
   const splitFirst = splitPane?.side === 'left' || splitPane?.side === 'up';
+  const askAiButton = !aiSidebarOpen && (
+    <button type="button" className="btn small no-drag footer-tooltip ask-ai-top-button"
+      aria-controls="workspace-ai-sidebar" aria-expanded={false} aria-keyshortcuts={sc.aria('open-ask-ai')}
+      data-tooltip={sc.hint('Ask AI', 'open-ask-ai')} onClick={() => useApp.getState().setAiSidebarOpen(true)}>
+      <MaterialIcon name="askAi" />
+      Ask AI
+    </button>
+  );
+  const askAiInSplit = splitPane?.side === 'right' || splitPane?.side === 'up';
   const splitPaneEl = splitPane && (
     <div className={`split-pane${splitVertical ? ' vertical' : ''}${focusedPane === 'split' ? ' focused' : ''}`}
       style={splitVertical ? { height: splitHeight ?? undefined } : { width: splitWidth ?? undefined }}
       onPointerDownCapture={(event) => { if (!(event.target instanceof Element && event.target.closest('.new-sql-tab'))) focusPane('split'); }} onFocusCapture={(event) => { if (!event.target.closest('.new-sql-tab') && useApp.getState().focusedPane !== 'split') focusPane('split'); }}>
       <div className="panel-tab-bar"><TabBar pane="split" titlebarControl={sidebarHidden && splitFirst ? sidebarToggle : undefined} />
         <button type="button" className="btn ghost icon merge-panel" aria-label="Merge panels" title="Merge panels" onClick={closeSplit}>✕</button>
+        {askAiInSplit && askAiButton}
       </div>
       <div className="tab-content" ref={setSplitHost}><PanelDropPreview key={draggedTabId ?? 'idle'} pane="split" /></div>
     </div>
@@ -391,33 +505,45 @@ export function App() {
 
   return (
     <div className="app">
-      {import.meta.env.DEV && <div className="dev-corner" aria-label="Developer Mode"><span>DEV</span></div>}
+      {import.meta.env.DEV && <DevCorner />}
       <div className="app-screen-stack" inert={workspaceBusy} aria-busy={workspaceBusy}>
-        <div className="app-content workspace-layer" inert={screen !== 'workspace'}>
-          <Sidebar hidden={sidebarHidden} onShow={() => setSidebarHidden(false)} onCollapse={() => setSidebarHidden(true)} titlebarControl={sidebarHidden ? undefined : sidebarToggle} />
-          <main className={sidebarHidden ? "main sidebar-collapsed" : "main"}>
+        <div className={`app-content workspace-layer${aiSidebarOpen && aiExpanded ? ' ai-expanded' : ''}`} inert={screen !== 'workspace'}>
+          <Sidebar hidden={sidebarHidden} expanded={aiSidebarOpen && aiExpanded}
+            onShow={() => setSidebarHidden(false)} onCollapse={() => setSidebarHidden(true)}
+            titlebarControl={sidebarHidden ? undefined : sidebarToggle} />
+          <main id="workspace-main" className={sidebarHidden ? "main sidebar-collapsed" : "main"}>
             <div className={`main-split${splitPane ? ' has-split' : ''}${splitVertical ? ' vertical' : ''}`} ref={mainSplitRef}>
               {splitFirst && <>{splitPaneEl}{splitDividerEl}</>}
               <div className={`workspace-panel${focusedPane === 'main' ? ' focused' : ''}`} onPointerDownCapture={(event) => { if (!(event.target instanceof Element && event.target.closest('.new-sql-tab'))) focusPane('main'); }}
                 onFocusCapture={(event) => { if (!event.target.closest('.new-sql-tab') && useApp.getState().focusedPane !== 'main') focusPane('main'); }}>
-                <TabBar pane="main" titlebarControl={sidebarHidden && !splitFirst ? sidebarToggle : undefined} />
+                <TabBar pane="main" titlebarControl={sidebarHidden && !splitFirst ? sidebarToggle : undefined}
+                  endControl={!askAiInSplit ? askAiButton : undefined} />
                 <div className="tab-content" ref={setMainHost}>
                 <PanelDropPreview key={draggedTabId ?? 'idle'} pane="main" />
                 {mainTabs.length === 0 && (openingConnections.length === 0 || activeProfileId) && (
                   <div className="welcome" style={{ height: '100%' }}>
                     <h2>{activeProfileId ? connectionName(activeProfileId) : 'EarthQL'}</h2>
-                    <p>{activeProfileId ? 'Pick a table or view in the sidebar, or open a SQL query.' : 'Open a connection to start working.'}</p>
+                    <p><AppMessage id={activeProfileId ? 'app.pickDatabaseObject' : 'app.openConnectionToStart'} /></p>
                     <div className="row">
                       {activeProfileId && (
                         <button className="btn primary" onClick={() => newSqlTab(activeProfileId)}>
-                          New SQL Query
+                          <UiLabel>New SQL Query</UiLabel>
+                        </button>
+                      )}
+                      {activeProfileId && !aiSidebarOpen && (
+                        <button type="button" className="btn" title={sc.hint('Ask AI', 'open-ask-ai')}
+                          aria-keyshortcuts={sc.aria('open-ask-ai')} onClick={() => {
+                          useApp.getState().setAiSidebarOpen(true);
+                        }}>
+                          <MaterialIcon name="askAi" />
+                          Ask AI
                         </button>
                       )}
                       <button className="btn" onClick={() => setScreen('connections')}>
-                        Connections
+                        <UiLabel>Connections</UiLabel>
                       </button>
                     </div>
-                    {activeProfileId && <p className="muted small">Right-click a schema or database to create a table.</p>}
+                    {activeProfileId && <p className="muted small"><AppMessage id="app.rightClickASchemaOrDatabaseToCreate" /></p>}
                   </div>
                 )}
                 </div>
@@ -443,6 +569,11 @@ export function App() {
               </div>;
             })}
           </main>
+          <WorkspaceAiSidebar tab={activeTab} profileId={aiProfileId} open={aiSidebarOpen}
+            active={screen === 'workspace'} expanded={aiExpanded} onToggleExpanded={() => {
+              if (!aiExpanded) setSidebarHidden(false);
+              setAiExpanded(!aiExpanded);
+            }} />
           {tabs.map((tab) => {
             if (!connections[tab.profileId]) return null;
             const inSplit = !!splitPane?.tabIds.includes(tab.id);
@@ -457,7 +588,7 @@ export function App() {
           </div>
         )}
       </div>
-      {workspaceBusy && <div className="workspace-opening" role="status">Opening workspace…</div>}
+      {workspaceBusy && <div className="workspace-opening" role="status"><UiLabel>Opening workspace…</UiLabel></div>}
       <footer className="app-footer" inert={workspaceBusy}>
         <FooterActions
           onSettings={() => setSettingsOpen(true)}
@@ -472,25 +603,29 @@ export function App() {
           </span>
         </div>
         <UpdateButton />
-        <NotificationsButton />
+        <div className="footer-tools">
+          <AppLanguageMenu />
+          <NotificationsButton />
+        </div>
       </footer>
       <div className="toasts">
         {toasts.map((t) => (
           <button type="button" key={t.id} className={`toast ${t.kind}`}
-            aria-label={`Dismiss notification: ${t.text}`} title="Dismiss notification"
+            aria-label={`${localizeUiText(language, 'Dismiss notification')}: ${formatAppNotice(language, t.text)}`}
+            title={localizeUiText(language, 'Dismiss notification')}
             onClick={() => useApp.getState().dismissToast(t.id)}>
-            {t.text}
+            {formatAppNotice(language, t.text)}
           </button>
         ))}
       </div>
       {discardPrompt && (
         <Modal narrow title="Unsaved changes" onClose={() => resolveDiscard(false)} footer={<>
-          <button className="btn" autoFocus onClick={() => resolveDiscard(false)}>Cancel</button>
-          <button className="btn danger" onClick={() => resolveDiscard(true)}>Discard changes</button>
+          <button className="btn" autoFocus onClick={() => resolveDiscard(false)}><UiLabel>Cancel</UiLabel></button>
+          <button className="btn danger" onClick={() => resolveDiscard(true)}><UiLabel>Discard changes</UiLabel></button>
         </>}>
-          <p>Discard all changes?</p>
-          <p className="muted small">Your unsaved Data and Structure changes will be lost.</p>
-          <div className="discard-save-tip">Save your changes with {sc.label('save') && <><Keys keys={sc.label('save')} /> or </>}the <strong>Save</strong> button above the table.</div>
+          <p><UiLabel>Discard all changes?</UiLabel></p>
+          <p className="muted small"><AppMessage id="app.yourUnsavedDataAndStructureChangesWillBe" /></p>
+          <div className="discard-save-tip">Save your changes with {sc.label('save') && <><Keys keys={sc.label('save')} /> or </>}the <strong><UiLabel>Save</UiLabel></strong> button above the table.</div>
         </Modal>
       )}
       {feedback && <FeedbackDialog screenshot={feedback.screenshot} onClose={() => { feedbackOpen.current = false; setFeedback(null); }} />}

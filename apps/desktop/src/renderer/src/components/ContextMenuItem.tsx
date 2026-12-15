@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import type { ReactNode } from 'react';
 import { Kbd, useShortcuts } from './Shortcut';
 
@@ -15,7 +16,7 @@ export function ContextMenuItem({ icon, label, onClick, disabled, shortcut, dest
   const sc = useShortcuts();
   return <button type="button" role="menuitem" className={`context-action-menuitem${destructive ? ' destructive' : ''}`}
     aria-keyshortcuts={shortcut ? sc.aria(shortcut) : undefined} disabled={disabled} onClick={onClick}>
-    <span className="context-menu-label"><ContextMenuIcon name={icon} />{marker}<span>{label}</span></span>
+    <span className="context-menu-label"><ContextMenuIcon name={icon} />{marker}<span><UiLabel>{label}</UiLabel></span></span>
     {shortcut && <Kbd id={shortcut} />}
   </button>;
 }

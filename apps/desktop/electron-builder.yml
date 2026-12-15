@@ -4,6 +4,12 @@ artifactName: "${productName}-${version}-${arch}-mac.${ext}"
 extraResources:
   - from: build/install-update.sh
     to: install-update.sh
+  - from: build/local-ai
+    to: local-ai
+    filter:
+      - llama-server
+      - "*.dylib"
+      - LICENSE
 directories:
   output: release
   buildResources: build
@@ -17,6 +23,8 @@ mac:
   icon: build/icon.icns
   category: public.app-category.developer-tools
   minimumSystemVersion: "12.0"
+  # The helper runs only in the arm64 app. Universal builds carry the same helper in both staging bundles.
+  x64ArchFiles: "Contents/Resources/local-ai/**"
   target:
     - target: dmg
     - target: zip

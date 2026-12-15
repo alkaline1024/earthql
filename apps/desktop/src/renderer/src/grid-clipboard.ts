@@ -7,6 +7,21 @@ export interface GridRowsClipboard {
   now?: boolean[][];
 }
 
+export async function writeClipboardHtml(html: string, plainFallback: string): Promise<void> {
+  try {
+    const ClipboardItemCtor = (window as unknown as { ClipboardItem?: typeof ClipboardItem }).ClipboardItem;
+    if (!ClipboardItemCtor) throw new Error('ClipboardItem unavailable');
+    await navigator.clipboard.write([
+      new ClipboardItemCtor({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([plainFallback], { type: 'text/plain' }),
+      }),
+    ]);
+  } catch {
+    await navigator.clipboard.writeText(plainFallback);
+  }
+}
+
 let copiedRows: { text: string; data: GridRowsClipboard } | undefined;
 
 export async function copyGridRows(columns: ResultColumn[], rows: Cell[][], defaults?: boolean[][], now?: boolean[][]): Promise<void> {

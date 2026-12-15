@@ -1,3 +1,5 @@
+import { setNativeLanguage } from './app-localization';
+import { uiLabels } from '../shared/ui-labels';
 import { app, BrowserWindow, Menu, shell, ipcMain } from 'electron';
 import path from 'node:path';
 import { registerIpc } from './ipc';
@@ -122,6 +124,8 @@ function setupUpdates(): void {
   }
 }
 
+let menuLanguage = 'en';
+
 function buildMenu(): void {
   const send = (cmd: string) => () => {
     const focused = BrowserWindow.getFocusedWindow();
@@ -213,6 +217,8 @@ function buildMenu(): void {
     {
       label: 'View',
       submenu: [
+        item('open-ask-ai'),
+        { type: 'separator' },
         item('refresh'),
         item('reconnect'),
         { type: 'separator' },
@@ -235,8 +241,34 @@ function buildMenu(): void {
       { label: 'Send Feedback…', click: send('send-feedback') },
     ] },
   ];
+  function translate(items: Electron.MenuItemConstructorOptions[]) {
+    for (const item of items) {
+      const roleLabel = item.role ? nativeRoleLabels[item.role] : undefined;
+      const label = item.label ?? roleLabel;
+      if (label && uiLabels[label]) item.label = uiLabels[label];
+      if (Array.isArray(item.submenu)) translate(item.submenu);
+    }
+  }
+  if (menuLanguage === 'th') translate(template);
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
+
+const nativeRoleLabels: Record<string, string> = {
+  about: 'About EarthQL', services: 'Services', hide: 'Hide EarthQL', hideOthers: 'Hide Others', unhide: 'Show All',
+  quit: 'Quit EarthQL', startSpeaking: 'Start Speaking', stopSpeaking: 'Stop Speaking', toggleDevTools: 'Toggle Developer Tools',
+  resetZoom: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', togglefullscreen: 'Toggle Full Screen',
+  cut: 'Cut', copy: 'Copy', paste: 'Paste', pasteAndMatchStyle: 'Paste and Match Style',
+  delete: 'Delete', selectAll: 'Select All', windowMenu: 'Window', help: 'Help',
+};
+
+ipcMain.handle('appLanguage:apply', (_event, language: unknown) => {
+  if (language === 'en' || language === 'th') {
+    menuLanguage = language;
+    setNativeLanguage(language);
+    buildMenu();
+  }
+  return { ok: true, value: undefined };
+});
 
 ipcMain.handle('keybindings:apply', (_event, payload: unknown) => {
   try {

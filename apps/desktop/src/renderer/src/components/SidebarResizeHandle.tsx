@@ -1,9 +1,11 @@
 import { useRef } from 'react';
+import { useAppMessage } from '../app-language';
 import { MIN_SIDEBAR_WIDTH, useApp } from '../store';
 
 export function SidebarResizeHandle({ onCollapse }: { onCollapse?: () => void }) {
+  const text = useAppMessage();
   const start = useRef<{ x: number; width: number } | null>(null);
-  return <div className="sidebar-resize-handle" role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
+  return <div className="sidebar-resize-handle" role="separator" aria-label={text('sidebarResizeHandle.resizeSidebar')} aria-orientation="vertical"
     onPointerDown={(event) => {
       if (event.button !== 0) return;
       event.preventDefault();

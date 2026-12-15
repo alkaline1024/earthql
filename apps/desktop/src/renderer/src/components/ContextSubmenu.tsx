@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 export function ContextSubmenu({ label, icon, disabled, fitContent, children }: { label: string; icon?: ReactNode; disabled?: boolean; fitContent?: boolean; children: ReactNode }) {
@@ -12,7 +13,14 @@ export function ContextSubmenu({ label, icon, disabled, fitContent, children }: 
     const parent = trigger.current.closest('[role="menu"]')!.getBoundingClientRect();
     const width = submenu.current.offsetWidth;
     const height = submenu.current.offsetHeight;
-    setPosition({ left: Math.max(8, parent.right + width <= window.innerWidth - 8 ? parent.right - 2 : parent.left - width + 2), top: Math.max(8, Math.min(row.top - 5, window.innerHeight - height - 8)) });
+    const right = parent.right - 2;
+    const left = parent.left - width + 2;
+    const maxLeft = window.innerWidth - width - 8;
+    const preferredLeft = right <= maxLeft || left < 8 ? right : left;
+    setPosition({
+      left: Math.max(8, Math.min(preferredLeft, maxLeft)),
+      top: Math.max(8, Math.min(row.top - 5, window.innerHeight - height - 8)),
+    });
   }, [open]);
   return <div className="conn-menu-branch" ref={root}
     onMouseEnter={() => { if (!disabled) setOpen(true); }}
@@ -24,7 +32,7 @@ export function ContextSubmenu({ label, icon, disabled, fitContent, children }: 
     }}>
     <button ref={trigger} role="menuitem" disabled={disabled} aria-haspopup="menu" aria-expanded={open}
       className={icon ? 'context-action-menuitem' : undefined}
-      onClick={() => setOpen(true)}>{icon ? <span className="context-menu-label">{icon}<span>{label}</span></span> : label}<span aria-hidden="true" style={{ float: 'right' }}>›</span></button>
+      onClick={() => setOpen(true)}>{icon ? <span className="context-menu-label">{icon}<span><UiLabel>{label}</UiLabel></span></span> : <UiLabel>{label}</UiLabel>}<span aria-hidden="true" style={{ float: 'right' }}>›</span></button>
     {open && <div className={`conn-submenu${fitContent ? ' fit-content' : ''}`} ref={submenu} style={{ ...position, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }} role="menu" aria-label={label}>{children}</div>}
   </div>;
 }

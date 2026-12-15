@@ -8,7 +8,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import mysql from 'mysql2/promise';
 import { expect, it, vi } from 'vitest';
-import { mysqlDriver } from '@earthql/driver-mysql';
+import { copyMysqlTables, mysqlDriver } from '@earthql/driver-mysql';
 import { runGridSave, type ObjectPath } from '@earthql/core';
 import type { SessionManager } from '../src/main/sessions';
 import { cancelTableFileJob, exportTables, importTable, readTableImport } from '../src/main/table-files';
@@ -18,8 +18,8 @@ vi.mock('electron', () => ({
   BrowserWindow: { getFocusedWindow: () => ({ webContents: { send: dialogs.send } }) }, dialog: dialogs,
 }));
 
-it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip', 'legacy SQL'])(
-  'restores a %s dump from demand only to the selected demand_dev database', async (format) => {
+it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip', 'legacy SQL', 'direct copy'])(
+  'copies only to the selected demand_dev database using %s', async (format) => {
   const directory = await mkdtemp(path.join(tmpdir(), 'eq-mysql-'));
   const socketPath = path.join(directory, 'mysql.sock');
   const args = ['--no-defaults', '--datadir=' + path.join(directory, 'data'), '--log-error=' + path.join(directory, 'mysql.log')];
@@ -41,8 +41,8 @@ it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip',
         await delay(100);
       }
       if (!admin) throw new Error('Disposable MySQL failed to start');
-      const connection = (id: string) => mysqlDriver.connect({
-        id, name: id, driver: 'mysql', database: 'demand', host: '127.0.0.1', port, user: 'root',
+      const connection = (id: string, user = 'root', database = 'demand') => mysqlDriver.connect({
+        id, name: id, driver: 'mysql', database, host: '127.0.0.1', port, user,
         tls: { mode: 'disable' }, env: { name: 'Test', color: '#888' }, createdAt: 0, updatedAt: 0,
       }, {});
       const source = connection('source');
@@ -61,6 +61,12 @@ it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip',
         await admin.query('INSERT INTO demand_dev.items VALUES (42)');
         const sessions = { get: (id: string) => ({ conn: session(id) }), structure: (id: string, object: ObjectPath) => session(id).getStructure(object),
           errorFor: (id: string, error: unknown) => session(id).classifyError(error) } as unknown as SessionManager;
+        if (format === 'direct copy') {
+          const limited = connection('limited', 'copy_target', 'demand_dev');
+          try { await exerciseDirectCopy(admin, source, limited); }
+          finally { await limited.close(); }
+          return;
+        }
         const file = path.join(directory, 'items.sql.gz');
         dialogs.showSaveDialog.mockResolvedValue({ filePath: file });
         const result = await exportTables(sessions, 'export', 'source', [{
@@ -165,3 +171,52 @@ it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip',
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+async function exerciseDirectCopy(admin: mysql.Connection, source: ReturnType<typeof mysqlDriver.connect>, target: ReturnType<typeof mysqlDriver.connect>) {
+  for (const db of ['demand', 'demand_dev']) {
+    await admin.query(`CREATE TABLE ${db}.a (id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, partner INT NOT NULL,
+      precision_value DECIMAL(30,10), payload VARBINARY(8), flags BIT(8), created_at TIMESTAMP(6), doc JSON,
+      doubled INT GENERATED ALWAYS AS (partner * 2) STORED)`);
+    await admin.query(`CREATE TABLE ${db}.b (id INT PRIMARY KEY, partner BIGINT UNSIGNED NOT NULL,
+      CONSTRAINT fk_b FOREIGN KEY (partner) REFERENCES ${db}.a(id))`);
+    await admin.query(`ALTER TABLE ${db}.a ADD CONSTRAINT fk_a FOREIGN KEY (partner) REFERENCES ${db}.b(id)`);
+  }
+  await admin.query('SET SESSION FOREIGN_KEY_CHECKS = 0');
+  await admin.query(`INSERT INTO demand.a (id, partner, precision_value, payload, flags, created_at, doc)
+    VALUES (18446744073709551610, 8, 12345678901234567890.1234567890, X'00FF20', b'10000001', '2025-01-10 10:30:20.123456', '{"precise":9007199254740993}')`);
+  await admin.query('INSERT INTO demand.b VALUES (8, 18446744073709551610)');
+  await admin.query('SET SESSION FOREIGN_KEY_CHECKS = 1');
+  const copy = { sourceDatabase: 'demand', targetDatabase: 'demand_dev', tables: ['a', 'b'] };
+  await admin.query("CREATE USER 'copy_target'@'127.0.0.1'");
+  await admin.query("GRANT SELECT, INSERT ON demand_dev.* TO 'copy_target'@'127.0.0.1'");
+  await expect(copyMysqlTables(source, target, copy, false)).rejects.toThrow('needs a direct TRIGGER privilege');
+  await admin.query("GRANT TRIGGER ON demand_dev.* TO 'copy_target'@'127.0.0.1'");
+  await expect(copyMysqlTables(source, target, copy, false)).resolves.toBe(0);
+  expect((await admin.query('SELECT id FROM demand_dev.a'))[0]).toEqual([]);
+
+  // The run checks all structures again, even after a successful preflight.
+  await admin.query('ALTER TABLE demand_dev.b ADD COLUMN extra INT');
+  await expect(copyMysqlTables(source, target, copy, true)).rejects.toThrow('Structure mismatch for `b`');
+  expect((await admin.query('SELECT id FROM demand_dev.a'))[0]).toEqual([]);
+  await admin.query('ALTER TABLE demand_dev.b DROP COLUMN extra');
+
+  // Excluding the destination parent would break the foreign key. Nothing commits.
+  await expect(copyMysqlTables(source, target, { ...copy, tables: ['a'] }, true)).rejects.toThrow('Foreign key fk_a');
+  expect((await admin.query('SELECT id FROM demand_dev.a'))[0]).toEqual([]);
+
+  await admin.query('CREATE TRIGGER demand_dev.copy_guard BEFORE INSERT ON demand_dev.b FOR EACH ROW SET NEW.id = 1');
+  await expect(copyMysqlTables(source, target, copy, false)).rejects.toThrow('INSERT trigger');
+  await admin.query('DROP TRIGGER demand_dev.copy_guard');
+
+  const competingCopies = await Promise.allSettled([
+    copyMysqlTables(source, target, copy, true),
+    copyMysqlTables(source, target, copy, true),
+  ]);
+  expect(competingCopies.filter(({ status }) => status === 'fulfilled')).toEqual([{ status: 'fulfilled', value: 2 }]);
+  const values = "CAST(id AS CHAR) AS id, precision_value, HEX(payload) AS payload, CAST(flags AS UNSIGNED) AS flags, CAST(created_at AS CHAR) AS created_at, CAST(doc AS CHAR) AS doc, doubled";
+  expect((await admin.query(`SELECT ${values} FROM demand_dev.a`))[0]).toEqual((await admin.query(`SELECT ${values} FROM demand.a`))[0]);
+  expect((await admin.query('SELECT id, CAST(partner AS CHAR) AS partner FROM demand_dev.b'))[0]).toEqual([
+    { id: 8, partner: '18446744073709551610' },
+  ]);
+  await expect(copyMysqlTables(source, target, copy, true)).rejects.toThrow('must be empty');
+}

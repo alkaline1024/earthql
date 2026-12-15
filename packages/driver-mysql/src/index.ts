@@ -1,4 +1,5 @@
 import mysql from 'mysql2';
+import { copyInnoDbTables, type MysqlTableCopy } from './table-copy';
 import type { FieldPacket, Pool, PoolConnection, ResultSetHeader } from 'mysql2';
 import {
   CATEGORY_HINTS,
@@ -312,7 +313,9 @@ class MysqlConnection implements DriverConnection {
       category,
       message: String(anyE?.sqlMessage ?? anyE?.message ?? e),
       code: anyE?.errno ? `${anyE.code ?? ''} (${anyE.errno})`.trim() : anyE?.code,
-      hint: CATEGORY_HINTS[category],
+      hint: anyE?.errno === 1054 || anyE?.code === 'ER_BAD_FIELD_ERROR'
+        ? 'Check that the named column exists in the referenced table and that its alias is in scope.'
+        : CATEGORY_HINTS[category],
       driver: 'mysql',
     };
     return redactInfo(info, [this.secrets.password]);
@@ -760,5 +763,18 @@ export const mysqlDriver: DriverModule = {
     return new MysqlConnection(profile, secrets);
   },
 };
+
+export async function copyMysqlTables(source: DriverConnection, target: DriverConnection, copy: MysqlTableCopy, write: boolean): Promise<number> {
+  if (!(source instanceof MysqlConnection) || !(target instanceof MysqlConnection)) {
+    throw makeError('unsupported', 'Copy to Connection requires two MySQL connections.');
+  }
+  const open = (connection: MysqlConnection) => {
+    const client = mysql.createConnection(connection.connOptions());
+    client.on('error', () => undefined);
+    return client;
+  };
+  return copyInnoDbTables(() => open(source), () => open(target), copy, write,
+    (error) => target.classifyError(error).category);
+}
 
 export default mysqlDriver;

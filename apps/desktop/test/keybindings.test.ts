@@ -57,6 +57,17 @@ describe('shortcut registry', () => {
 });
 
 describe('requested shortcuts', () => {
+  it('opens Ask AI with a rebindable shortcut without conflicting with Beautify', () => {
+    const ai = shortcutDef('open-ask-ai')!;
+    expect(isRebindable(ai)).toBe(true);
+    expect(ai.command).toBe('open-ask-ai');
+    expect(matchesAccelerator(key('KeyI', { metaKey: true }), effectiveAccelerator(ai.id, {}))).toBe(true);
+    expect(matchesAccelerator(key('KeyB', { metaKey: true, altKey: true }), effectiveAccelerator('beautify', {}))).toBe(true);
+    expect(matchesAccelerator(key('KeyI', { metaKey: true }), effectiveAccelerator(ai.id, { [ai.id]: null }))).toBe(false);
+    expect(matchesAccelerator(key('KeyK', { metaKey: true, altKey: true }), effectiveAccelerator(ai.id, { [ai.id]: 'CmdOrCtrl+Alt+K' }))).toBe(true);
+    expect(findConflict('beautify', 'CmdOrCtrl+I', {})?.id).toBe(ai.id);
+  });
+
   it('matches add row on the shifted plus key and displays its symbol', () => {
     const accelerator = effectiveAccelerator('grid-add-row', {});
     expect(matchesAccelerator(key('Equal', { metaKey: true, shiftKey: true }, '+'), accelerator)).toBe(true);

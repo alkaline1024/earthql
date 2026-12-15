@@ -15,6 +15,7 @@ beforeEach(() => {
   vi.stubGlobal('document', {
     documentElement: {
       dataset,
+      style: { setProperty: vi.fn(), removeProperty: vi.fn() },
       removeAttribute: (name: string) => {
         if (name === 'data-theme') delete dataset.theme;
       },

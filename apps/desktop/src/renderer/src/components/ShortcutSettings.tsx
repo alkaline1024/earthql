@@ -1,3 +1,5 @@
+import { RichAppMessage, UiLabel } from './LocalizedText';
+import { useAppMessage } from '../app-language';
 import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -38,6 +40,7 @@ export function ShortcutSettings({ overrides, onChange }: {
   onChange: (overrides: KeybindingOverrides) => void;
 }) {
   const [filter, setFilter] = useState('');
+  const text = useAppMessage();
   const [recording, setRecording] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
 
@@ -124,7 +127,7 @@ export function ShortcutSettings({ overrides, onChange }: {
         <input
           className="input grow"
           type="search"
-          placeholder="Search by name or shortcut"
+          placeholder={text('shortcutSettings.searchByNameOrShortcut')}
           aria-label="Search by name or shortcut"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -132,16 +135,16 @@ export function ShortcutSettings({ overrides, onChange }: {
         <button type="button" className="btn small" aria-pressed={recording === SEARCH_CAPTURE}
           onClick={() => { setProblem(null); setRecording(recording === SEARCH_CAPTURE ? null : SEARCH_CAPTURE); }}
           onBlur={() => { if (recording === SEARCH_CAPTURE) setRecording(null); }}>
-          {recording === SEARCH_CAPTURE ? 'Press shortcut…' : 'Search by keys'}
+          <UiLabel>{recording === SEARCH_CAPTURE ? 'Press shortcut…' : 'Search by keys'}</UiLabel>
         </button>
       </div>
       <p className="muted small" style={{ margin: 0 }}>
-        Click a shortcut, then press the new keys. <Keys keys="⎋" /> cancels and <Keys keys="⌫" /> removes it. Built-in shortcuts are listed for reference.
+        <RichAppMessage id="shortcutSettings.recordingHelp" values={{ cancelKey: <Keys keys="⎋" />, removeKey: <Keys keys="⌫" /> }} />
       </p>
       {groups.length === 0 && <p className="muted">No shortcuts match “{filter}”.</p>}
       {groups.map(({ category, defs }) => (
         <section key={category}>
-          <h3 className="settings-h">{category}</h3>
+          <h3 className="settings-h"><UiLabel>{category}</UiLabel></h3>
           <div className="shortcut-list">
             {defs.map((def) => {
               const rebindable = isRebindable(def);
@@ -152,8 +155,8 @@ export function ShortcutSettings({ overrides, onChange }: {
               return (
                 <div key={def.id} className="shortcut-row">
                   <div className="shortcut-label">
-                    <span>{def.label}</span>
-                    {def.note && <span className="muted small">{def.note}</span>}
+                    <span><UiLabel>{def.label}</UiLabel></span>
+                    {def.note && <span className="muted small"><UiLabel>{def.note}</UiLabel></span>}
                     {rowProblem && (
                       <span className="shortcut-problem small" role="alert">
                         {rowProblem.message}
@@ -200,13 +203,13 @@ export function ShortcutSettings({ overrides, onChange }: {
                       </button>
                     )}
                     {isRecording ? (
-                      <span className="shortcut-prompt">Press shortcut…</span>
+                      <span className="shortcut-prompt"><UiLabel>Press shortcut…</UiLabel></span>
                     ) : display ? (
                       <span className={rebindable ? undefined : 'shortcut-fixed'} title={rebindable ? undefined : 'Built in — cannot be changed'}>
                         <Keys keys={display} />
                       </span>
                     ) : (
-                      <span className="muted small">Not set</span>
+                      <span className="muted small"><UiLabel>Not set</UiLabel></span>
                     )}
                     {rebindable ? (
                       <button

@@ -1,3 +1,6 @@
+import { useAppLanguage } from '../app-language';
+import { formatAppNotice, localizeUiText } from '../../../shared/ui-labels';
+import { UiLabel } from './LocalizedText';
 import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
@@ -5,6 +8,7 @@ import { Spinner } from './common';
 import { useApp } from '../store';
 
 export function NotificationsButton() {
+  const language = useAppLanguage((state) => state.language);
   const notifications = useApp((state) => state.notifications);
   const markRead = useApp((state) => state.markNotificationsRead);
   const [open, setOpen] = useState(false);
@@ -38,18 +42,18 @@ export function NotificationsButton() {
         }}>
         <MaterialIcon name="notifications" size={14} />
         {active > 0 && <Spinner />}
-        Notifications {unread > 0 && <span className="notification-count" aria-label={`${unread} unread`}>{unread}</span>}
+        <UiLabel>Notifications</UiLabel> {unread > 0 && <span className="notification-count" aria-label={localizeUiText(language, `${unread} unread`)}>{unread}</span>}
       </button>
-      {open && <section id="notification-panel" className="notification-panel" aria-label="Notifications">
-        <h2>Notifications</h2>
-        {notifications.length === 0 ? <p className="muted">No notifications yet.</p> : <ul>
+      {open && <section id="notification-panel" className="notification-panel" aria-label={localizeUiText(language, 'Notifications')}>
+        <h2><UiLabel>Notifications</UiLabel></h2>
+        {notifications.length === 0 ? <p className="muted"><UiLabel>No notifications yet.</UiLabel></p> : <ul>
           {notifications.map((entry) => <li key={entry.id}>
-            <div className="row"><b>{entry.category}</b><span className="spacer" /><time className="muted" dateTime={new Date(entry.timestamp).toISOString()}>
+            <div className="row"><b><UiLabel>{entry.category}</UiLabel></b><span className="spacer" /><time className="muted" dateTime={new Date(entry.timestamp).toISOString()}>
               {new Date(entry.timestamp).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
             </time></div>
-            <div className="notification-message">{entry.status === 'running' || entry.status === 'stopping' ? <Spinner /> : null}{entry.text}</div>
-            {entry.stop && <button className="btn small" disabled={entry.status === 'stopping'} onClick={() => void entry.stop?.()}>{entry.status === 'stopping' ? 'Stopping…' : 'Stop'}</button>}
-            {entry.path && <button className="btn small" onClick={() => void api.revealFile(entry.path!).catch((error) => useApp.getState().toast('error', String(error)))}>Open in {/Mac/.test(navigator.platform) ? 'Finder' : 'Folder'}</button>}
+            <div className="notification-message">{entry.status === 'running' || entry.status === 'stopping' ? <Spinner /> : null}{formatAppNotice(language, entry.text)}</div>
+            {entry.stop && <button className="btn small" disabled={entry.status === 'stopping'} onClick={() => void entry.stop?.()}><UiLabel>{entry.status === 'stopping' ? 'Stopping…' : 'Stop'}</UiLabel></button>}
+            {entry.path && <button className="btn small" onClick={() => void api.revealFile(entry.path!).catch((error) => useApp.getState().toast('error', String(error)))}><UiLabel>{/Mac/.test(navigator.platform) ? 'Open in Finder' : 'Open in Folder'}</UiLabel></button>}
           </li>)}
         </ul>}
       </section>}

@@ -303,6 +303,7 @@ export interface Filter {
 export interface Sort {
   column: string;
   dir: 'asc' | 'desc';
+  then?: { column: string; dir: 'asc' | 'desc' }[];
 }
 
 export interface BrowseRequest {

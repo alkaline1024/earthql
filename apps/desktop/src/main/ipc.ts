@@ -1,3 +1,5 @@
+import type { LocalAiModelId, LocalAiRequest } from '../shared/local-ai';
+import { LocalAi } from './local-ai';
 import type { BackupCategory } from '../shared/app-backup';
 import { openAppBackup, restoreAppBackup, saveAppBackup } from './app-backup';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
@@ -6,12 +8,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isEarthQLError, secretFieldsFor, type BrowseRequest, type Cell, type ConnectionProfile, type ErrorInfo, type GridChanges, type GridRowDelete, type GridRowUpdate, type ObjectPath, type ResultColumn, type SecretField, type Secrets } from '@earthql/core';
-import type { ExportScope, IpcResult, ProfileSummary, SavedQuery } from '../shared/api';
+import type { ExportScope, IpcResult, ProfileSummary, SavedQuery, TableCopyRequest } from '../shared/api';
 import { deleteAllSecrets, deleteSecret, getSecrets, setSecret } from './keychain';
 import { SessionManager } from './sessions';
 import { executeTableAction, saveStructure } from './table-actions';
 import { exportTables, readTableImport, importTable, releaseTableImport, cancelTableFileJob, tableImportTarget } from './table-files';
 import { isQueryAlertLevel } from '../shared/query-alerts';
+import { transferTables } from './table-copy';
 import { confirmProductionOperation } from './production-guard';
 import { exportConnections, importConnections } from './connection-transfer';
 import { readTableGroupFile, saveTableGroupFile } from './table-group-files';
@@ -36,6 +39,25 @@ export function registerIpc(sessions: SessionManager): void {
       }
     });
   };
+
+  // Darwin 22.4 is macOS 13.3, the minimum target of the bundled runtime.
+  const [darwinMajor, darwinMinor] = os.release().split('.').map(Number);
+  const supportsLocalAi = process.platform === 'darwin' && process.arch === 'arm64' &&
+    (darwinMajor > 22 || (darwinMajor === 22 && darwinMinor >= 4));
+  const runtimeDirectory = app.isPackaged ? path.join(process.resourcesPath, 'local-ai') :
+    path.join(app.getAppPath(), 'build', 'local-ai');
+  const localAi = new LocalAi(path.join(runtimeDirectory, 'llama-server'), path.join(app.getPath('userData'), 'local-ai'), supportsLocalAi);
+  app.once('will-quit', () => localAi.close());
+  handle('localAi:status', null, () => localAi.status());
+  handle('localAi:selectModel', null, (modelId: LocalAiModelId) => {
+    localAi.select(modelId);
+    return localAi.status();
+  });
+  handle('localAi:deleteModel', null, (modelId: LocalAiModelId) => localAi.deleteModel(modelId));
+  handle('localAi:download', null, (modelId: LocalAiModelId) => localAi.download(modelId));
+  handle('localAi:cancelDownload', null, (modelId: LocalAiModelId) => localAi.cancelDownload(modelId));
+  handle('localAi:ask', null, (id: string, modelId: LocalAiModelId, request: LocalAiRequest) => localAi.ask(id, modelId, request));
+  handle('localAi:cancel', null, (id: string) => localAi.cancel(id));
 
   let pendingBackup: Awaited<ReturnType<typeof openAppBackup>> = null;
   handle('backup:save', null, saveAppBackup);
@@ -284,6 +306,9 @@ export function registerIpc(sessions: SessionManager): void {
     await confirmProductionOperation(sessions, profileId, 'Run a table action');
     return executeTableAction(sessions, profileId, request as any);
   });
+  handle('tableCopy:check', null, async (request: TableCopyRequest) => { await transferTables(sessions, request); });
+  handle('tableCopy:run', null, (request: TableCopyRequest) => transferTables(sessions, request,
+    (targetId) => confirmProductionOperation(sessions, targetId, 'Copy data into tables')));
   handle('tableFiles:export', 1, (id: string, profileId: string, items, options) => exportTables(sessions, id, profileId, items as any, options as any));
   handle('tableFiles:read', 0, (profileId: string, object, format, options) => readTableImport(sessions, profileId, object as any, format as any, options as any));
   handle('tableFiles:import', null, async (token: string, mapping, emptyAsNull: boolean) => {

@@ -2,14 +2,14 @@ import type { ConnectionProfile } from '@earthql/core';
 import type { HistoryEntry, SavedQuery } from './api';
 
 export const BACKUP_CATEGORIES = {
-  connections: { label: 'Connections', detail: 'Connection profiles and list order', keys: ['connectionOrder', 'sidebarConnectionOrder'] },
-  bookmarks: { label: 'Bookmarks', detail: 'Saved table and view bookmarks and pinned items', keys: ['tableFavorites', 'pinnedTables', 'bookmarksExpanded'] },
-  groups: { label: 'Groups', detail: 'Connection groups and table groups', keys: ['connectionGroups', 'tableGroups'] },
-  queries: { label: 'Saved SQL queries', detail: 'Saved queries and snippets', keys: [] },
-  history: { label: 'Query history', detail: 'SQL statements and their execution history', keys: [] },
-  filters: { label: 'Saved filters', detail: 'Named filters for tables and views', keys: [] },
-  settings: { label: 'Settings', detail: 'Appearance, shortcuts, SQL preferences and sidebar sizes', keys: [
-    'theme', 'autoThemes', 'uiStyle', 'keybindings', 'defaultRowLimit', 'beautifyUppercase', 'sqlRunDefault', 'sidebarWidth', 'favoritesHeight', 'quickStartSeen',
+  connections: { label: 'Connections', keys: ['connectionOrder', 'sidebarConnectionOrder'] },
+  bookmarks: { label: 'Bookmarks', keys: ['tableFavorites', 'pinnedTables', 'bookmarksExpanded'] },
+  groups: { label: 'Groups', keys: ['connectionGroups', 'tableGroups'] },
+  queries: { label: 'Saved SQL queries', keys: [] },
+  history: { label: 'Query history', keys: [] },
+  filters: { label: 'Saved filters', keys: [] },
+  settings: { label: 'Settings', keys: [
+    'theme', 'autoThemes', 'uiStyle', 'appFont', 'keybindings', 'defaultRowLimit', 'beautifyUppercase', 'sqlRunDefault', 'sidebarWidth', 'favoritesHeight', 'quickStartSeen',
     'exportInBackground', 'exportSuccessDialog',
   ] },
 } as const;

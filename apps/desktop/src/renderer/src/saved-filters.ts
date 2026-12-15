@@ -38,7 +38,17 @@ export function parseSavedFilters(raw: string | null): SavedFilter[] {
       if (!value.sort || typeof value.sort !== 'object') throw new Error('Invalid saved sort.');
       const candidate = value.sort as Record<string, unknown>;
       if (typeof candidate.column !== 'string' || (candidate.dir !== 'asc' && candidate.dir !== 'desc')) throw new Error('Invalid saved sort.');
-      sort = { column: candidate.column, dir: candidate.dir };
+      let then: NonNullable<Sort['then']> | undefined;
+      if (candidate.then !== undefined) {
+        if (!Array.isArray(candidate.then)) throw new Error('Invalid saved sort.');
+        then = candidate.then.map((entry: unknown) => {
+          if (!entry || typeof entry !== 'object') throw new Error('Invalid saved sort.');
+          const item = entry as Record<string, unknown>;
+          if (typeof item.column !== 'string' || (item.dir !== 'asc' && item.dir !== 'desc')) throw new Error('Invalid saved sort.');
+          return { column: item.column, dir: item.dir };
+        });
+      }
+      sort = { column: candidate.column, dir: candidate.dir, ...(then ? { then } : {}) };
     }
     return { id: value.id, name: value.name, filters, sort };
   });

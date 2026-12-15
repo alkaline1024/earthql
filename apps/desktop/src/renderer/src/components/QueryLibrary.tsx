@@ -1,3 +1,6 @@
+import { localizeUiText } from '../../../shared/ui-labels';
+import { useAppLanguage } from '../app-language';
+import { UiLabel, AppMessage } from './LocalizedText';
 import { useCallback, useEffect, useState } from 'react';
 import type { ExecContext, StatementResult } from '@earthql/core';
 import type { HistoryEntry, SavedQuery } from '../../../shared/api';
@@ -47,6 +50,7 @@ export function QueryLibrary({
   const profiles = useApp((s) => s.profiles);
   const toast = useApp((s) => s.toast);
   const backupVersion = useApp((s) => s.backupVersion);
+  const language = useAppLanguage((state) => state.language);
   const sc = useShortcuts();
 
   const reload = useCallback(() => {
@@ -92,15 +96,15 @@ export function QueryLibrary({
   }
 
   const historyTabs = <div className="subtabs" role="group" aria-label="History">
-    <button className={historyTab === 'sql' ? 'on' : ''} aria-pressed={historyTab === 'sql'} onClick={() => setHistoryTab('sql')}>SQL Queries</button>
+    <button className={historyTab === 'sql' ? 'on' : ''} aria-pressed={historyTab === 'sql'} onClick={() => setHistoryTab('sql')}><UiLabel>SQL Queries</UiLabel></button>
     <button className={historyTab === 'grid' ? 'on' : ''} aria-pressed={historyTab === 'grid'} onClick={() => {
       setConfirmClear(false);
       setHistoryTab('grid');
-    }}>Data Grid</button>
+    }}><UiLabel>Data Grid</UiLabel></button>
   </div>;
 
   const connectionPicker = (
-    <label>Connection <select className="select" value={historyProfileId} onChange={(event) => {
+    <label><UiLabel>Connection</UiLabel> <select className="select" value={historyProfileId} onChange={(event) => {
             setConfirmClear(false);
             setHistoryProfileId(event.target.value);
           }}>
@@ -122,7 +126,7 @@ export function QueryLibrary({
   return (
     <div className="side-panel">
       <div className="toolbar" style={{ background: 'transparent' }}>
-        {mode === 'history' ? historyTabs : <b>Queries</b>}
+        {mode === 'history' ? historyTabs : <b><UiLabel>Queries</UiLabel></b>}
         <span className="spacer" />
         {mode === 'history' &&
           (confirmClear ? (
@@ -143,17 +147,17 @@ export function QueryLibrary({
             </>
           ) : (
             <button className="btn small" disabled={history.length === 0} onClick={() => setConfirmClear(true)}>
-              Clear…
+              <UiLabel>Clear…</UiLabel>
             </button>
           ))}
       </div>
       <div style={{ padding: '6px 10px' }}>
-        <input className="input" style={{ width: '100%' }} placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input className="input" style={{ width: '100%' }} placeholder={localizeUiText(language, 'Search')} value={search} onChange={(e) => setSearch(e.target.value)} />
         {mode === 'history' && <div className="col" style={{ marginTop: 6, gap: 6 }}>
           {connectionPicker}
-          <label>Status <select className="select" value={historyStatus} onChange={(event) => setHistoryStatus(event.target.value as HistoryEntry['status'] | 'all')}>
-            <option value="all">All</option><option value="ok">Succeeded</option><option value="error">Failed</option>
-            <option value="cancelled">Cancelled</option><option value="outcome_unknown">Outcome unknown</option>
+          <label><UiLabel>Status</UiLabel> <select className="select" value={historyStatus} onChange={(event) => setHistoryStatus(event.target.value as HistoryEntry['status'] | 'all')}>
+            <option value="all"><UiLabel>All</UiLabel></option><option value="ok">Succeeded</option><option value="error"><UiLabel>Failed</UiLabel></option>
+            <option value="cancelled"><UiLabel>Cancelled</UiLabel></option><option value="outcome_unknown">Outcome unknown</option>
           </select></label>
           <label>From <input className="input" type="date" value={historyFrom} onChange={(event) => setHistoryFrom(event.target.value)} /></label>
           <label>Through <input className="input" type="date" value={historyThrough} onChange={(event) => setHistoryThrough(event.target.value)} /></label>
@@ -171,7 +175,7 @@ export function QueryLibrary({
           />
           <div className="row">
             <button className="btn small primary" disabled={!saving.name.trim()} onClick={() => void doSave(false)}>
-              {saving.id ? 'Update' : 'Save'}
+              <UiLabel>{saving.id ? 'Update' : 'Save'}</UiLabel>
             </button>
             {saving.id && (
               <button className="btn small" disabled={!saving.name.trim()} onClick={() => void doSave(true)}>
@@ -179,7 +183,7 @@ export function QueryLibrary({
               </button>
             )}
             <button className="btn small ghost" onClick={() => onSavingChange(null)}>
-              Cancel
+              <UiLabel>Cancel</UiLabel>
             </button>
           </div>
         </div>
@@ -236,7 +240,7 @@ export function QueryLibrary({
                       reload();
                     }}
                   >
-                    Delete
+                    <UiLabel>Delete</UiLabel>
                   </button>
                 </div>
               </div>
@@ -249,12 +253,12 @@ export function QueryLibrary({
           onOpen(fillSnippet(snippet.sql, snippetValues), snippet.context);
           setSnippet(null);
         }}>
-          <p className="muted small">Values replace placeholders as SQL text, not bound parameters. Quote and escape values yourself; review the query before running it.</p>
+          <p className="muted small"><AppMessage id="queryLibrary.valuesReplacePlaceholdersAsSqlTextNotBound" /></p>
           {snippetVariables(snippet.sql).map((name) => <label key={name} className="col" style={{ marginBottom: 8 }}>
             {name}<input className="input" value={snippetValues[name] ?? ''} onChange={(event) => setSnippetValues((values) => ({ ...values, [name]: event.target.value }))} />
           </label>)}
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button type="button" className="btn" onClick={() => setSnippet(null)}>Cancel</button>
+            <button type="button" className="btn" onClick={() => setSnippet(null)}><UiLabel>Cancel</UiLabel></button>
             <button type="submit" className="btn primary">Open query</button>
           </div>
         </form>

@@ -1,3 +1,4 @@
+import { UiLabel, AppMessage } from './LocalizedText';
 import { useEffect, useMemo, useState } from 'react';
 import {
   describePath,
@@ -186,9 +187,9 @@ export function CreateTableTab({ tabId, profileId, container, draft, refreshVers
       <ContextBar profileId={profileId} target={describePath(object) || '(new table)'} kindLabel="Create table" />
       <div className="scroll" style={{ flex: 1, padding: '16px 20px 30px' }}>
         <div className="form" style={{ maxWidth: 760 }}>
-          <span className="lbl">{topLevel === 'catalog' ? 'Catalog' : 'Database'}</span>
+          <span className="lbl"><UiLabel>{topLevel === 'catalog' ? 'Catalog' : 'Database'}</UiLabel></span>
           <select className="select" value={top} onChange={(e) => (setTop(e.target.value), setSchema(''))}>
-            {!top && <option value="">Choose…</option>}
+            {!top && <option value=""><UiLabel>Choose…</UiLabel></option>}
             {[...new Set([top, ...topOptions].filter(Boolean))].map((x) => (
               <option key={x}>{x}</option>
             ))}
@@ -197,7 +198,7 @@ export function CreateTableTab({ tabId, profileId, container, draft, refreshVers
             <>
               <span className="lbl">Schema</span>
               <select className="select" value={schema} onChange={(e) => setSchema(e.target.value)}>
-                {!schema && <option value="">Choose…</option>}
+                {!schema && <option value=""><UiLabel>Choose…</UiLabel></option>}
                 {[...new Set([schema, ...schemaOptions].filter(Boolean))].map((x) => (
                   <option key={x}>{x}</option>
                 ))}
@@ -214,7 +215,7 @@ export function CreateTableTab({ tabId, profileId, container, draft, refreshVers
         {createPriv && <div className="banner" style={{ marginTop: 12, borderRadius: 6 }}>{createPriv}</div>}
 
         <div className="row" style={{ margin: '22px 0 8px' }}>
-          <b>Columns</b>
+          <b><UiLabel>Columns</UiLabel></b>
           <span className="spacer" />
           <button
             className="btn small"
@@ -232,11 +233,11 @@ export function CreateTableTab({ tabId, profileId, container, draft, refreshVers
           <thead>
             <tr>
               <th style={{ width: 52 }} />
-              <th>Name</th>
-              <th>Type</th>
+              <th><UiLabel>Name</UiLabel></th>
+              <th><UiLabel>Type</UiLabel></th>
               <th>Nullable</th>
               {caps.primaryKey && <th>Primary key</th>}
-              <th>Default</th>
+              <th><UiLabel>Default</UiLabel></th>
               <th />
             </tr>
           </thead>
@@ -303,8 +304,8 @@ export function CreateTableTab({ tabId, profileId, container, draft, refreshVers
                         disabled={!caps.columnDefaults}
                         onChange={(e) => upd(c.key, { defaultKind: e.target.value as ColumnDefault['kind'] })}
                       >
-                        <option value="none">None</option>
-                        <option value="literal">Value</option>
+                        <option value="none"><UiLabel>None</UiLabel></option>
+                        <option value="literal"><UiLabel>Value</UiLabel></option>
                         <option value="expression">Expression</option>
                       </select>
                       {c.defaultKind !== 'none' && (
@@ -338,7 +339,7 @@ export function CreateTableTab({ tabId, profileId, container, draft, refreshVers
 
         <div className="row" style={{ margin: '20px 0 8px' }}>
           <b>SQL preview</b>
-          <span className="muted small">Other object types (views, indexes…) can be created from the SQL Query.</span>
+          <span className="muted small"><AppMessage id="createTableTab.otherObjectTypesViewsIndexesCanBeCreated" /></span>
         </div>
         <pre className="sql">{preview?.sql ?? '…'}</pre>
         {preview && (preview.errors.length > 0 || preview.warnings.length > 0) && (
@@ -363,7 +364,7 @@ export function CreateTableTab({ tabId, profileId, container, draft, refreshVers
         <div className="row" style={{ marginTop: 16 }}>
           <span className="spacer" />
           <button className="btn" onClick={() => closeTab(tabId)}>
-            Cancel
+            <UiLabel>Cancel</UiLabel>
           </button>
           <button className="btn primary" disabled={!canReview} onClick={() => setConfirm(true)}>
             Create table…

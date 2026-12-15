@@ -111,6 +111,10 @@ export function sqlTablesInScope(state: EditorState, position: number, driver: D
     }
     scope = scope.parent;
   }
+  return sqlTablesAtScope(state, scope, driver, context);
+}
+
+export function sqlTablesAtScope(state: EditorState, scope: SyntaxNode | null, driver: DriverId, context: ExecContext) {
   const tables: { object: ObjectPath; from: number; to: number; alias?: string }[] = [];
   for (let node = scope?.firstChild; node; node = node.nextSibling) {
     if (!IDENTIFIERS.has(node.name)) continue;

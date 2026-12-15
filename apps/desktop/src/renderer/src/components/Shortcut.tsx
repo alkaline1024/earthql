@@ -1,3 +1,5 @@
+import { useAppLanguage } from '../app-language';
+import { localizeUiText } from '../../../shared/ui-labels';
 import { useMemo } from 'react';
 import { effectiveAccelerator, splitKeys, toAria, toSymbols, type KeybindingOverrides } from '../../../shared/keybindings';
 import { useApp } from '../store';
@@ -10,6 +12,7 @@ export function shortcutLabel(id: string, overrides: KeybindingOverrides): strin
 
 /** Reads the user's current shortcuts so hints and tooltips always match what is actually bound. */
 export function useShortcuts() {
+  const language = useAppLanguage((state) => state.language);
   const overrides = useApp((s) => s.keybindings);
   return useMemo(() => {
     const label = (id: string) => shortcutLabel(id, overrides);
@@ -19,7 +22,8 @@ export function useShortcuts() {
       /** `Run (⌘↵)`, or just `Run` when unbound. */
       hint: (text: string, id: string) => {
         const symbols = label(id);
-        return symbols ? `${text} (${symbols})` : text;
+        const translated = localizeUiText(language, text);
+        return symbols ? `${translated} (${symbols})` : translated;
       },
       /** Value for `aria-keyshortcuts`. */
       aria: (id: string) => {
@@ -27,7 +31,7 @@ export function useShortcuts() {
         return accelerator ? toAria(accelerator) : undefined;
       },
     };
-  }, [overrides]);
+  }, [language, overrides]);
 }
 
 /** Draws a shortcut as one keycap per key, e.g. ⌘ ⇧ T, in the style of a keybindings list. */

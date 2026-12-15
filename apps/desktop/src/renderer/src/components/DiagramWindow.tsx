@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import { useEffect, useState } from 'react';
 import type { DiagramWindowState } from '../../../shared/diagram-window';
 import { api, errorInfo } from '../api';
@@ -17,7 +18,7 @@ export function DiagramWindow() {
     if (state) void api.diagramWindowReady().catch((failure) => setError(`Could not open diagram: ${errorInfo(failure).message}`));
   }, [state]);
 
-  if (error) return <div className="err" role="alert">{error}</div>;
+  if (error) return <div className="err" role="alert"><UiLabel>{error}</UiLabel></div>;
   if (!state) return <div>Opening diagram…</div>;
   return <SchemaTools profileId={state.profileId} initialTables={state.initialTables} restored={state}
     onClose={() => { void api.closeDiagramWindow().catch((failure) => setError(`Could not close diagram: ${errorInfo(failure).message}`)); }} />;

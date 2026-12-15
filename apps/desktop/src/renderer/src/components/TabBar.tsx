@@ -1,3 +1,6 @@
+import { localizeUiText } from '../../../shared/ui-labels';
+import { useAppLanguage } from '../app-language';
+import { UiLabel } from './LocalizedText';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type DragEvent, type ReactNode } from 'react';
 import { describePath } from '@earthql/core';
 import { connectionName, profileOf, tabsForConnection, useApp, type PaneId, type Tab } from '../store';
@@ -11,7 +14,7 @@ import { useShortcuts } from './Shortcut';
 import { ObjectIcon } from './ObjectIcon';
 import { tabInsertionTarget } from '../tab-drop';
 
-function tabTitle(tab: Tab) {
+export function tabTitle(tab: Tab) {
   if (tab.customTitle) return tab.customTitle;
   if (tab.kind === 'table') return tab.object.name;
   return tab.kind === 'sql' ? tab.title : 'New table';
@@ -36,7 +39,8 @@ interface DropTarget {
   after: boolean;
 }
 
-export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titlebarControl?: ReactNode }) {
+export function TabBar({ pane = 'main', titlebarControl, endControl }: { pane?: PaneId; titlebarControl?: ReactNode; endControl?: ReactNode }) {
+  const language = useAppLanguage((state) => state.language);
   const sc = useShortcuts();
   const {
     tabs: allTabs, activeTabId: globalActiveTabId, activeProfileId, connectionTabGroups, workspaceUnavailable, activateTab, closeTab, closeTabs, newSqlTab: createSqlTab, refreshTab, renameTab,
@@ -399,7 +403,7 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
         <button
           type="button"
           className="t-close"
-          aria-label="Close tab"
+          aria-label={localizeUiText(language, 'Close tab')}
           title=""
           onMouseDown={(event) => event.stopPropagation()}
           onMouseEnter={(event) => showCloseTip(event.currentTarget, tab.id)}
@@ -433,7 +437,7 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
           <button
             type="button"
             className="btn text no-drag new-sql-tab"
-            aria-label="New SQL Query"
+            aria-label={localizeUiText(language, 'New SQL Query')}
             aria-keyshortcuts={sc.aria('new-sql-tab')}
             data-tooltip={sc.hint('+ New SQL Query', 'new-sql-tab')}
             onClick={() => {
@@ -453,6 +457,7 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
           }}
           onScroll={() => setCloseTip(null)}
         >
+          <div className="tabs-content">
           {segments.map(({ group, tabs: segmentTabs }, index) => {
             if (!group) return <Fragment key={`u-${segmentTabs[0]?.id ?? index}`}>{segmentTabs.map(renderTab)}</Fragment>;
             return (
@@ -503,8 +508,9 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
             );
           })}
           {draggedTabId && dropTarget?.id === null && !dragGroupId && dropSlot()}
+          </div>
         </div>
-
+        {endControl}
       </div>
       {closeTip && !menu && tabs.some((tab) => tab.id === closeTip.tabId) && (
         <div className="tab-close-tooltip" aria-hidden="true" style={{ left: closeTip.x, top: closeTip.y }}>{sc.hint('Close', 'close-tab')}</div>
@@ -556,8 +562,8 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
             <input id="tab-name" className="input" style={{ width: '100%', marginTop: 4 }} autoFocus value={rename.title}
               onFocus={(event) => event.currentTarget.select()} onChange={(event) => setRename({ ...rename, title: event.target.value })} />
             <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-              <button type="button" className="btn" onClick={() => setRename(null)}>Cancel</button>
-              <button type="submit" className="btn primary" disabled={!rename.title.trim()}>Rename</button>
+              <button type="button" className="btn" onClick={() => setRename(null)}><UiLabel>Cancel</UiLabel></button>
+              <button type="submit" className="btn primary" disabled={!rename.title.trim()}><UiLabel>Rename</UiLabel></button>
             </div>
           </form>
         </Modal>
@@ -565,7 +571,7 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
       {groupEditor && (
         <Modal title={groupEditor.id ? 'Rename Group' : 'New Group'} narrow onClose={() => setGroupEditor(null)}>
           <form onSubmit={saveGroupEditor} style={{ display: 'grid', gap: 12 }}>
-            <label htmlFor="tab-group-name">Group name</label>
+            <label htmlFor="tab-group-name"><UiLabel>Group name</UiLabel></label>
             <input id="tab-group-name" className="input" style={{ width: '100%', marginTop: -6 }} autoFocus value={groupEditor.name}
               onFocus={(event) => event.currentTarget.select()}
               onChange={(event) => setGroupEditor({ ...groupEditor, name: event.target.value })} />
@@ -586,10 +592,10 @@ export function TabBar({ pane = 'main', titlebarControl }: { pane?: PaneId; titl
                 </button>
               ))}
             </div>
-            {groupError && <span role="alert" style={{ color: 'var(--danger)' }}>{groupError}</span>}
+            {groupError && <span role="alert" style={{ color: 'var(--danger)' }}><UiLabel>{groupError}</UiLabel></span>}
             <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setGroupEditor(null)}>Cancel</button>
-              <button type="submit" className="btn primary">{groupEditor.id ? 'Save' : 'Create Group'}</button>
+              <button type="button" className="btn" onClick={() => setGroupEditor(null)}><UiLabel>Cancel</UiLabel></button>
+              <button type="submit" className="btn primary"><UiLabel>{groupEditor.id ? 'Save' : 'Create Group'}</UiLabel></button>
             </div>
           </form>
         </Modal>

@@ -89,6 +89,10 @@ describe.skipIf(!configured)('Databricks SQL warehouse', () => {
     expect(String(first.rows[0][2])).toBe('12345678901234567890.1234567890');
     const second = await runBrowse(conn, { ...request, offset: 1 }, structure.columns);
     expect(second.rows[0][1]).toBeNull();
+    const multi = await runBrowse(conn, {
+      ...request, sort: { column: 'id', dir: 'desc', then: [{ column: 'name', dir: 'asc' }] }, pageSize: 10,
+    }, structure.columns);
+    expect(multi.rows.map((row) => Number(row[0]))).toEqual([2, 1]);
     const filtered = await runBrowse(conn, { ...request, filters: [{ column: 'name', op: 'contains', value: 'สวัสดี' }] }, structure.columns);
     expect(filtered.rows).toHaveLength(1);
   });

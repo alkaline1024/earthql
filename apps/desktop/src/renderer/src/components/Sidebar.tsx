@@ -1,3 +1,5 @@
+import { UiLabel } from './LocalizedText';
+import { useAppMessage } from '../app-language';
 import { MaterialIcon } from './MaterialIcon';
 import { isQueryAlertLevel, queryAlertLevel, QUERY_ALERT_OPTIONS } from '../../../shared/query-alerts';
 import { THEME_OPTIONS } from '../themes';
@@ -76,8 +78,15 @@ function railDropTarget(event: DragEvent<HTMLElement>, kind: ConnectionDrag['kin
   return { id, zone: next ? 'before' : 'after', outsideGroup: !insideGroup };
 }
 
-export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }: { hidden?: boolean; onShow?: () => void; onCollapse?: () => void; titlebarControl?: ReactNode }) {
+export function Sidebar({ hidden = false, expanded = false, onShow, onCollapse, titlebarControl }: {
+  hidden?: boolean;
+  expanded?: boolean;
+  onShow?: () => void;
+  onCollapse?: () => void;
+  titlebarControl?: ReactNode;
+}) {
   const sidebarWidth = useApp((s) => s.sidebarWidth);
+  const text = useAppMessage();
   const sc = useShortcuts();
   const section = useApp((s) => s.sidebarSection);
   const setSection = useApp((s) => s.setSidebarSection);
@@ -103,9 +112,12 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
     return profile ? [{ id, profile, connection }] : [];
   });
   const openingIds = Object.keys(connecting).filter((id) => connecting[id] && !connections[id]);
-  const showSwitcher = openConnections.length > 1 || openingIds.length > 0;
+  const openingIdSet = new Set(openingIds);
+  const sidebarConnectionIds = [...new Set([...connectionOrder, ...Object.keys(connections), ...openingIds])]
+    .filter((id) => Object.hasOwn(connections, id) || openingIdSet.has(id));
+  const showSwitcher = expanded || openConnections.length > 1 || openingIds.length > 0;
   const openById = new Map(openConnections.map((item) => [item.id, item]));
-  const blocks = connectionBlocks(openConnections.map(({ id }) => id), tabConnectionGroups);
+  const blocks = connectionBlocks(sidebarConnectionIds, tabConnectionGroups);
   const connectionListRef = useRef<HTMLElement>(null);
   const [selectedConnections, setSelectedConnections] = useState<string[]>([]);
   const selectionAnchor = useRef<string | null>(null);
@@ -314,14 +326,17 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
   }
 
   return (
-    <aside id="workspace-sidebar" hidden={hidden} className={`sidebar${showSwitcher ? ' sidebar-with-switcher' : ''}`} style={{ width: sidebarWidth }}>
+    <aside id="workspace-sidebar" hidden={hidden}
+      className={`sidebar${showSwitcher ? ' sidebar-with-switcher' : ''}${expanded ? ' ai-expanded' : ''}`} style={{ width: sidebarWidth }}>
       <SidebarResizeHandle onCollapse={onCollapse} />
       <div className="sidebar-top drag">
-        {titlebarControl}
-        <span className="spacer" />
-        <button type="button" className="btn small ghost no-drag" title="Connections" onClick={() => setScreen('connections')}>
-          <span className="sidebar-chevron left" aria-hidden="true" /> Connections
-        </button>
+        {!expanded && <>
+          {titlebarControl}
+          <span className="spacer" />
+          <button type="button" className="btn small ghost no-drag" title="Connections" onClick={() => setScreen('connections')}>
+            <span className="sidebar-chevron left" aria-hidden="true" /> <UiLabel>Connections</UiLabel>
+          </button>
+        </>}
       </div>
 
       <div className="sidebar-body">
@@ -367,23 +382,23 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
             <span className="connection-multi-count muted small" role="status">
               {selection.length > 1 ? `${selection.length} selected` : ''}
             </span>
-            {openingIds.map((id) => {
-              const profileId = workspaceUnavailable.find(({ sessionId }) => sessionId === id)?.profileId ?? id;
-              const profile = profiles.find(({ profile }) => profile.id === profileId)?.profile;
-              const name = profile?.name ?? connectionName(id);
-              return <div className="connection-switcher-item connection-switcher-opening" key={id} aria-busy="true"
-                style={{ '--env': profile?.env.color || 'var(--accent)' } as CSSProperties}>
-                {profile && <span aria-hidden="true"><DriverIcon driver={profile.driver} size={22} /></span>}
-                <span className="connection-switcher-name" role="status" aria-label={`Connecting to ${name}`}
-                  title={`Connecting to ${name}`}>{name}</span>
-                <button type="button" className="btn icon ghost" aria-label={`Stop connecting to ${name}`}
-                  title="Stop connecting" onClick={() => void stopConnecting(id)}>
-                  <MaterialIcon name="stop" />
-                </button>
-              </div>;
-            })}
             {blocks.map(({ groupId, ids }) => {
               const rows = ids.map((id) => {
+                if (openingIdSet.has(id)) {
+                  const profileId = workspaceUnavailable.find(({ sessionId }) => sessionId === id)?.profileId ?? id;
+                  const profile = profiles.find(({ profile }) => profile.id === profileId)?.profile;
+                  const name = profile?.name ?? connectionName(id);
+                  return <div className="connection-switcher-item connection-switcher-opening" key={id} aria-busy="true"
+                    style={{ '--env': profile?.env.color || 'var(--accent)' } as CSSProperties}>
+                    {profile && <span aria-hidden="true"><DriverIcon driver={profile.driver} size={22} /></span>}
+                    <span className="connection-switcher-name" role="status" aria-label={`Connecting to ${name}`}
+                      title={`Connecting to ${name}`}>{name}</span>
+                    <button type="button" className="btn icon ghost" aria-label={`Stop connecting to ${name}`}
+                      title="Stop connecting" onClick={() => void stopConnecting(id)}>
+                      <MaterialIcon name="stop" />
+                    </button>
+                  </div>;
+                }
                 const { profile, connection } = openById.get(id)!;
                 const name = connectionName(id);
                 const lost = connection.status === 'lost';
@@ -425,7 +440,7 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
                     <span aria-hidden="true"><DriverIcon driver={profile.driver} size={22} /></span>
                     <span className="connection-switcher-name">{connection.scope?.name ?? name}</span>
                     {connection.scope && <span className="connection-switcher-source">{profile.name}</span>}
-                    {lost && <span className="connection-switcher-status">Connection lost</span>}
+                    {lost && <span className="connection-switcher-status"><UiLabel>Connection lost</UiLabel></span>}
                   </button>
                 );
               });
@@ -459,7 +474,7 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
                   event.preventDefault();
                   setSection(items[next]);
                   document.getElementById(`sidebar-tab-${items[next]}`)?.focus();
-                }}>{item === 'items' ? 'Items' : item === 'queries' ? 'Queries' : 'History'}</button>
+                }}><UiLabel>{item === 'items' ? 'Items' : item === 'queries' ? 'Queries' : 'History'}</UiLabel></button>
             ))}
           </div>
           <div className="sidebar-section-content" role="tabpanel" id={`sidebar-panel-${section}`} aria-labelledby={`sidebar-tab-${section}`}>
@@ -482,7 +497,7 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
                 <button
                   type="button"
                   className="btn icon ghost"
-                  aria-label="Connection actions"
+                  aria-label={text('sidebar.connectionActions')}
                   aria-haspopup="menu"
                   aria-expanded={connectionMenu?.alignRight === true && connectionMenu.sessionId === activeProfileId}
                   onClick={(event) => openConnectionMenu(event, activeProfileId)}
@@ -492,17 +507,17 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
               </div>
               {conn.status === 'lost' && (
                 <div className="banner" style={{ margin: '0 8px 6px', borderRadius: 6 }}>
-                  <span className="grow">Connection lost.</span>
+                  <span className="grow"><UiLabel>Connection lost.</UiLabel></span>
                   <button className="btn small" onClick={() => void reconnectConnection(activeProfileId)}>
-                    Reconnect
+                    <UiLabel>Reconnect</UiLabel>
                   </button>
                 </div>
               )}
               </div>
               <div className="sidebar-items" hidden={section !== 'items'}>
               <div className="sidebar-filter">
-                <input ref={filterInput} className="input" style={{ width: '100%' }} placeholder="Filter loaded objects" aria-keyshortcuts={sc.aria('sidebar-filter-objects')} title={sc.hint('Filter tables and views', 'sidebar-filter-objects')} value={filter} onChange={(e) => setFilter(e.target.value)} />
-                <button className="btn small" disabled={conn.status !== 'connected'} onClick={() => setSearchConnection(activeProfileId)}>Search all…</button>
+                <input ref={filterInput} className="input" style={{ width: '100%' }} placeholder={text('sidebar.filterLoadedObjects')} aria-keyshortcuts={sc.aria('sidebar-filter-objects')} title={sc.hint('Filter tables and views', 'sidebar-filter-objects')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+                <button className="btn small" disabled={conn.status !== 'connected'} onClick={() => setSearchConnection(activeProfileId)}><UiLabel>Search all…</UiLabel></button>
               </div>
               <div className="sidebar-item-panels">
               <TableTreeSelection key={activeProfileId} profileId={activeProfileId} filter={filter}
@@ -524,9 +539,9 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
           </div>
           {!conn && (
             <div className="state">
-              <p>No open connection.</p>
+              <p><UiLabel>No open connection.</UiLabel></p>
               <button className="btn" onClick={() => setScreen('connections')}>
-                Open connections
+                <UiLabel>Open connections</UiLabel>
               </button>
             </div>
           )}
@@ -548,36 +563,36 @@ export function Sidebar({ hidden = false, onShow, onCollapse, titlebarControl }:
             <EnvBadge env={menuProfile.env} />
           </div>
           <dl>
-            <dt>Host</dt><dd>{menuProfile.host}{'port' in menuProfile ? `:${menuProfile.port}` : ''}</dd>
-            <dt>Driver</dt><dd>{DRIVER_LABELS[menuProfile.driver]}</dd>
-            <dt>Status</dt><dd>{menuConnection.status === 'connected' ? 'Connected (last known)' : 'Connection lost'}</dd>
-            <dt>{menuProfile.driver === 'databricks' ? 'Catalog' : 'Database'}</dt>
+            <dt><UiLabel>Host</UiLabel></dt><dd>{menuProfile.host}{'port' in menuProfile ? `:${menuProfile.port}` : ''}</dd>
+            <dt><UiLabel>Driver</UiLabel></dt><dd>{DRIVER_LABELS[menuProfile.driver]}</dd>
+            <dt><UiLabel>Status</UiLabel></dt><dd><UiLabel>{menuConnection.status === 'connected' ? 'Connected (last known)' : 'Connection lost'}</UiLabel></dd>
+            <dt><UiLabel>{menuProfile.driver === 'databricks' ? 'Catalog' : 'Database'}</UiLabel></dt>
             <dd>{menuConnection.defaultContext.database ?? menuConnection.defaultContext.catalog ?? '—'}</dd>
             {'user' in menuProfile && <><dt>User</dt><dd>{menuProfile.user}</dd></>}
             {'tls' in menuProfile && <><dt>TLS mode</dt><dd>{menuProfile.tls.mode}</dd></>}
           </dl>
           <label className="row">Theme<select className="select grow" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
-            <option value="system">Auto</option>
+            <option value="system"><UiLabel>Auto</UiLabel></option>
             {(['light', 'dark'] as const).map((group) => <optgroup key={group} label={group === 'light' ? 'Light themes' : 'Dark themes'}>
               {THEME_OPTIONS.filter((option) => option.group === group).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
             </optgroup>)}
           </select></label>
-          <label className="row sidebar-connection-alert-level">Alert level
+          <label className="row sidebar-connection-alert-level"><UiLabel>Alert level</UiLabel>
             <select className="select grow" title="Query alert level for this connection" value={queryAlertLevel(menuProfile)}
               disabled={savingAlertLevel} onChange={(event) => void changeAlertLevel(event.target.value)}>
-              {QUERY_ALERT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              {QUERY_ALERT_OPTIONS.map(({ value, label }) => <option key={value} value={value}><UiLabel>{label}</UiLabel></option>)}
             </select>
           </label>
           <div className="row sidebar-connection-details-actions">
-            <button type="button" className="btn" onClick={() => { setConnectionMenu(null); void disconnect(connectionMenu.sessionId); }}>Disconnect</button>
+            <button type="button" className="btn" onClick={() => { setConnectionMenu(null); void disconnect(connectionMenu.sessionId); }}><UiLabel>Disconnect</UiLabel></button>
             <span className="spacer" />
-            <button type="button" className="btn" disabled={!!connecting[connectionMenu.sessionId]} onClick={() => void reconnectConnection(connectionMenu.sessionId)}>Reconnect</button>
+            <button type="button" className="btn" disabled={!!connecting[connectionMenu.sessionId]} onClick={() => void reconnectConnection(connectionMenu.sessionId)}><UiLabel>Reconnect</UiLabel></button>
             <button type="button" className="btn" disabled={!!testingConnection} title="Open a separate test connection; the current session is not changed."
               onClick={() => void testConnection(connectionMenu.sessionId)}>{testingConnection === connectionMenu.sessionId ? 'Testing…' : 'Test connection'}</button>
             <button type="button" className="btn" onClick={() => {
               useApp.setState({ editProfileId: menuProfile.id });
               setScreen('connections');
-            }}>Edit</button>
+            }}><UiLabel>Edit</UiLabel></button>
           </div>
         </div>
       )}
@@ -664,6 +679,7 @@ export function TableFavorites({ profileId, filter, draggedTreeNodes = null, onR
   profileId: string; filter: string; draggedTreeNodes?: TreeNode[] | null; onReveal?: (node: TreeNode) => void;
 }) {
   const connection = useApp((s) => s.connections[profileId]);
+  const bookmarkText = useAppMessage();
   const favorites = useApp((s) => s.tableFavorites);
   const openTab = useApp((s) => s.openTab);
   const setTableFavorites = useApp((s) => s.setTableFavorites);
@@ -953,9 +969,9 @@ export function TableFavorites({ profileId, filter, draggedTreeNodes = null, onR
           event.preventDefault(); finishDrop(null, 'root');
         }}>
         <button type="button" className="table-favorites-heading" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
-          title="Drop a bookmark here to move it to the top level">
+          title={bookmarkText('sidebar.dropABookmarkHereToMoveItTo')}>
           <span className={`chev${expanded ? ' open' : ''}`} aria-hidden="true">▶</span>
-          Bookmarks <span className="table-favorites-count">{visible.length}</span>
+          <UiLabel>Bookmarks</UiLabel> <span className="table-favorites-count">{visible.length}</span>
         </button>
         <button type="button" className="table-favorite-remove table-favorite-new-folder" aria-label="New bookmarks folder" data-tooltip="+ New Folder..."
           onClick={() => openEditor()}>＋</button>
@@ -982,12 +998,12 @@ export function TableFavorites({ profileId, filter, draggedTreeNodes = null, onR
       </TableTreeContextMenu>}
       {editing && <Modal title={editing.id ? 'Rename Folder' : 'New Folder'} narrow onClose={() => setEditing(null)}>
         <form onSubmit={(event) => { event.preventDefault(); saveEdit(); }}>
-          <label>Folder name<input className="input" style={{ width: '100%', marginTop: 6 }} autoFocus value={editing.name}
+          <label><UiLabel>Folder name</UiLabel><input className="input" style={{ width: '100%', marginTop: 6 }} autoFocus value={editing.name}
             onChange={(event) => { setEditing({ ...editing, name: event.target.value }); setEditError(null); }} /></label>
-          {editError && <p className="err" role="alert">{editError}</p>}
+          {editError && <p className="err" role="alert"><UiLabel>{editError}</UiLabel></p>}
           <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
-            <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
-            <button type="submit" className="btn primary">{editing.id ? 'Save' : 'Create'}</button>
+            <button type="button" className="btn" onClick={() => setEditing(null)}><UiLabel>Cancel</UiLabel></button>
+            <button type="submit" className="btn primary"><UiLabel>{editing.id ? 'Save' : 'Create'}</UiLabel></button>
           </div>
         </form>
       </Modal>}
@@ -1003,7 +1019,7 @@ export function FavoriteContextMenu({ entry, selected, folders, onCreate, onRena
     <button type="button" role="menuitem" onClick={onCreate}>Create Folder</button>
     {entry?.kind === 'folder' && <>
       <button type="button" role="menuitem" onClick={() => onRename(entry)}>Rename Folder</button>
-      <button type="button" role="menuitem" onClick={() => onDelete(entry)}>Delete Folder</button>
+      <button type="button" role="menuitem" onClick={() => onDelete(entry)}><UiLabel>Delete Folder</UiLabel></button>
     </>}
     {entry && entry.kind !== 'folder' && <>
       <ContextSubmenu label="Move to">
@@ -1059,7 +1075,7 @@ function SplitConnectionDialog({ sessionId, initialName, onClose }: { sessionId:
         ) : !error && <p className="muted">No {label.toLowerCase()} is visible to this connection.</p>}
         {error && <ErrorView error={error} compact />}
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-          <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="button" className="btn" disabled={busy} onClick={onClose}><UiLabel>Cancel</UiLabel></button>
           <button type="submit" className="btn primary" disabled={!name || busy} aria-busy={busy}>{busy ? <Spinner /> : 'Open Connection'}</button>
         </div>
       </form>
@@ -1141,7 +1157,7 @@ function TreeChildren({ profileId, parent, depth, filter, onSeparate }: { profil
   if (nodes === null)
     return (
       <div className="tree-msg row" style={{ paddingLeft: pad + 18 }}>
-        <Spinner /> Loading…
+        <Spinner /> <UiLabel>Loading…</UiLabel>
       </div>
     );
   if (error)
@@ -1196,7 +1212,7 @@ function TreeChildren({ profileId, parent, depth, filter, onSeparate }: { profil
       {hasOtherDatabases && (
         <button type="button" className="btn small ghost" style={{ margin: '6px 10px' }}
           aria-expanded={showOtherDatabases} onClick={() => setShowOtherDatabases((show) => !show)}>
-          {showOtherDatabases ? 'Hide other databases' : 'Show other databases'}
+          <UiLabel>{showOtherDatabases ? 'Hide other databases' : 'Show other databases'}</UiLabel>
         </button>
       )}
     </>
@@ -1478,7 +1494,7 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
         {isPinned && <span className="pin-ico" role="img" aria-label="Pinned" title="Pinned to top">
           <ContextMenuIcon name="pin" />
         </span>}
-        {detail && <span className="detail">{detail}</span>}
+        {detail && <span className="detail"><UiLabel>{detail}</UiLabel></span>}
         {(saving || unsaved) && <SaveIndicator saving={saving} />}
       </div>
       {menu && (
@@ -1528,6 +1544,8 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
             </ContextSubmenu>}
             <ContextMenuItem icon="export" label={`Export ${selectedNodes.length} ${selectedNodes.length === 1 ? 'Table' : 'Tables'}…`} onClick={() => { setMenu(null); selection.export(selectedNodes); }} />
           </>}
+          {allTables && conn?.capabilities.driver === 'mysql' && node.path.database && selectedNodes.every((item) => item.path.database === node.path.database) &&
+            <ContextMenuItem icon="clone" label="Copy to Connection…" onClick={() => { setMenu(null); selection.copyToConnection(selectedNodes); }} />}
           {node.kind === 'table' && <>
             <div className="conn-menu-separator" role="separator" />
             <ContextMenuItem icon="copy" label={multiple ? 'Copy names' : 'Copy name'} shortcut="sys-copy" onClick={() => copyTreeSelection(false)} />

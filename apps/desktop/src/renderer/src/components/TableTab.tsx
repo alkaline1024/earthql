@@ -1,4 +1,6 @@
+import { UiLabel } from './LocalizedText';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAppMessage } from '../app-language';
 import {
   canEditGridColumn,
   canEditGridInsertColumn,
@@ -240,10 +242,10 @@ export function TableTab({
       <ContextBar profileId={profileId} target={describePath(object)} kindLabel={kind === 'view' ? 'View' : 'Table'}>
         <div className="subtabs">
           <button className={view === 'data' ? 'on' : ''} onClick={() => setView('data')}>
-            Data
+            <UiLabel>Data</UiLabel>
           </button>
           <button className={view === 'structure' ? 'on' : ''} onClick={() => setView('structure')}>
-            Structure
+            <UiLabel>Structure</UiLabel>
           </button>
         </div>
       </ContextBar>
@@ -271,7 +273,7 @@ export function TableTab({
             saving={savingStructure} error={saveError} onSave={() => void saveStructure()} onRefresh={() => void useApp.getState().refreshTab(tabId)} />
             : <StructureView structure={structure} error={structureErr} onRefresh={() => void useApp.getState().refreshTab(tabId)} />}
           {confirmDrop && <Modal narrow title="Drop structure items?" onClose={() => setConfirmDrop(false)} footer={<>
-            <button className="btn" onClick={() => setConfirmDrop(false)}>Cancel</button>
+            <button className="btn" onClick={() => setConfirmDrop(false)}><UiLabel>Cancel</UiLabel></button>
             <button className="btn danger" onClick={() => void saveStructure(true)}>Save structure</button>
           </>}>
             Saving will drop the selected structure items. Dropping columns also removes their data.
@@ -313,6 +315,7 @@ function DataView({
   setUndoHistory: React.Dispatch<React.SetStateAction<GridChanges[]>>;
   undoProgress: React.MutableRefObject<GridUndoProgress | undefined>;
 }) {
+  const text = useAppMessage();
   const sc = useShortcuts();
   // Each row remembers a snapshot of what was last applied (`applied`); `filters` is the list of those
   // snapshots, kept as its own state so typing in a row does not re-run the query.
@@ -795,6 +798,10 @@ function DataView({
   const selectedFilterColumn = focusedColumn && columnNames.includes(focusedColumn) ? focusedColumn : null;
   const defaultFilterColumn = selectedFilterColumn ?? columnNames[0] ?? '';
   const addFilter = () => setDraftFilters((current) => [...current, { column: defaultFilterColumn, op: '=', value: '' }]);
+  function filterColumn(column: string) {
+    setDraftFilters((current) => [...current, { column, op: '=', value: '' }]);
+    setFocusFilter({ index: draftFilters.length });
+  }
   useEffect(() => {
     if (!active) return;
     function openFilter(event: KeyboardEvent) {
@@ -913,15 +920,15 @@ function DataView({
             if (!item) return;
             commitFilters(item.filters.map((filter) => ({ ...filter, applied: filter })));
             setSort(item.sort);
-          }}>Load</button>
+          }}><UiLabel>Load</UiLabel></button>
           <button className="btn small" disabled={!selectedFilter} onClick={() => {
             if (writeSavedFilters((current) => current.filter((item) => item.id !== selectedFilter))) setSelectedFilter('');
-          }}>Delete</button>
+          }}><UiLabel>Delete</UiLabel></button>
         </>}
         {filters.length > 0 && <span className="pill info">{filters.length} filter{filters.length > 1 ? 's' : ''} applied</span>}
         {sort && (
           <span className="pill info">
-            Sorted by {sort.column} {sort.dir === 'asc' ? '▲' : '▼'}
+            Sorted by {[sort, ...(sort.then ?? [])].map(({ column, dir }) => `${column} ${dir === 'asc' ? '▲' : '▼'}`).join(', ')}
             <span style={{ cursor: 'default', marginLeft: 4 }} onClick={() => setSort(undefined)}>
               ✕
             </span>
@@ -930,22 +937,22 @@ function DataView({
         <span className="spacer" />
         {cellEditStep(cellHistory.current, 'undo', draft) && <button className="btn small" title={sc.hint('Undo Cell Edit', 'editor-undo')} onClick={() => replayCellEdit('undo')}>Undo Cell Edit</button>}
         {cellEditStep(cellHistory.current, 'redo', draft) && <button className="btn small" title={sc.hint('Redo Cell Edit', 'editor-redo')} onClick={() => replayCellEdit('redo')}>Redo Cell Edit</button>}
-        {!!undoHistory.length && <button className="btn small" disabled={!canUndo} title={sc.hint('Restore Saved Changes', 'grid-restore-saved')} onClick={undoSave}>Restore Saved Changes</button>}
-        {!!depth && <button className="btn small" disabled={!canRedo} title={sc.hint('Undo Restore Saved Changes', 'grid-undo-restore')} onClick={redoSave}>Undo Restore Saved Changes</button>}
+        {!!undoHistory.length && <button className="btn small" disabled={!canUndo} title={sc.hint('Restore Saved Changes', 'grid-restore-saved')} onClick={undoSave}><UiLabel>Restore Saved Changes</UiLabel></button>}
+        {!!depth && <button className="btn small" disabled={!canRedo} title={sc.hint('Undo Restore Saved Changes', 'grid-undo-restore')} onClick={redoSave}><UiLabel>Undo Restore Saved Changes</UiLabel></button>}
         {!!rowCount && <button className="btn small" disabled={saving} onClick={() => setShowChanges(true)}>Changes ({rowCount})</button>}
-        {!!rowCount && <button className="btn small" disabled={saving} onClick={() => { undoProgress.current = undefined; cellHistory.current = { undo: [], redo: [] }; setDraft(tabId, undefined); setFocusCell(undefined); setGridEpoch((i) => i + 1); if (unknownOutcome) void load(); }}>Discard</button>}
+        {!!rowCount && <button className="btn small" disabled={saving} onClick={() => { undoProgress.current = undefined; cellHistory.current = { undo: [], redo: [] }; setDraft(tabId, undefined); setFocusCell(undefined); setGridEpoch((i) => i + 1); if (unknownOutcome) void load(); }}><UiLabel>Discard</UiLabel></button>}
         <span title={draft?.inserts?.length || deleteCount ? sc.hint('Save pending rows', 'save') :
           editBlocked ?? (!editable ? 'Cell editing requires a supported transactional table with a primary key.' : sc.hint('Save cell edits', 'save'))}>
           <button className="btn small" disabled={!rowCount || saving || loading || !!unknownOutcome ||
             ((!!Object.keys(draft?.rows ?? {}).length || !!deleteCount) && !editable) || (!!draft?.inserts?.length && !!insertBlocked)} onClick={() => void saveChanges()}>
-            {saving ? 'Saving…' : 'Save'}
+            <UiLabel>{saving ? 'Saving…' : 'Save'}</UiLabel>
           </button>
         </span>
         <button className="btn small" onClick={() => void useApp.getState().refreshTab(tabId)} disabled={loading || saving} title={sc.hint('Refresh', 'refresh')}>
           ↻ Refresh
         </button>
         <button className="btn small" onClick={() => setShowExport(true)} disabled={!result}>
-          Export CSV…
+          <UiLabel>Export CSV…</UiLabel>
         </button>
         <span title={insertBlocked ?? (insertUnknown ? 'The database will check your privileges when you insert.' : '')}>
           <button className="btn small primary" disabled={!tableActions.onAddRow} onClick={openAddRow}>
@@ -959,7 +966,7 @@ function DataView({
         </div>
       )}
       {showChanges && draft && <Modal title="Changes" onClose={() => setShowChanges(false)} footer={
-        <button className="btn primary" autoFocus onClick={() => setShowChanges(false)}>Done</button>
+        <button className="btn primary" autoFocus onClick={() => setShowChanges(false)}><UiLabel>Done</UiLabel></button>
       }>
         <GridChangeList changes={{
           updates: Object.values(draft.rows),
@@ -975,11 +982,11 @@ function DataView({
           const item = { id: uid(), name, filters: filters.map(snapshotOf), sort };
           if (writeSavedFilters((current) => [...current, item])) { setSelectedFilter(item.id); setFilterName(null); }
         }}>
-          <label>Name<input className="input" style={{ width: '100%', marginTop: 6 }} autoFocus value={filterName}
+          <label><UiLabel>Name</UiLabel><input className="input" style={{ width: '100%', marginTop: 6 }} autoFocus value={filterName}
             onChange={(event) => setFilterName(event.target.value)} /></label>
           <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-            <button type="button" className="btn" onClick={() => setFilterName(null)}>Cancel</button>
-            <button type="submit" className="btn primary" disabled={!filterName.trim()}>Save</button>
+            <button type="button" className="btn" onClick={() => setFilterName(null)}><UiLabel>Cancel</UiLabel></button>
+            <button type="submit" className="btn primary" disabled={!filterName.trim()}><UiLabel>Save</UiLabel></button>
           </div>
         </form>
       </Modal>}
@@ -1001,7 +1008,7 @@ function DataView({
               {i > 0 && (
                 <div className="filter-join" role="group" aria-label={`How filter ${i} and filter ${i + 1} combine`}>
                   <span className="filter-join-line" />
-                  <div className="segmented tiny" title="AND is evaluated before OR">
+                  <div className="segmented tiny" title={text('tableTab.andIsEvaluatedBeforeOr')}>
                     <button type="button" aria-pressed={f.join !== 'or'} className={f.join !== 'or' ? 'on' : ''} onClick={() => changeJoin(i, 'and')}>AND</button>
                     <button type="button" aria-pressed={f.join === 'or'} className={f.join === 'or' ? 'on' : ''} onClick={() => changeJoin(i, 'or')}>OR</button>
                   </div>
@@ -1017,7 +1024,7 @@ function DataView({
                     else upd({ column: e.target.value, ...(raw ? { op: '=' as FilterOp, value: '' } : {}) });
                   }}
                 >
-                  {!f.column && !raw && <option value="" disabled>Select a column</option>}
+                  {!f.column && !raw && <option value="" disabled><UiLabel>Select a column</UiLabel></option>}
                   <option value={RAW_SQL}>Raw SQL</option>
                   <hr />
                   {columnNames.map((c) => (
@@ -1030,7 +1037,7 @@ function DataView({
                   <input
                     className={`input mono filter-raw${rawProblem ? ' invalid' : ''}`}
                     value={f.value ?? ''}
-                    placeholder="WHERE condition, e.g. status = 'open' AND total > 100"
+                    placeholder={text('tableTab.whereConditionEGStatusOpenAndTotal')}
                     aria-label="Raw SQL condition"
                     aria-invalid={!!rawProblem}
                     title={rawProblem ?? undefined}
@@ -1066,7 +1073,7 @@ function DataView({
                             <input
                               className="input mono filter-val"
                               value={f.value2 ?? ''}
-                              placeholder="to"
+                              placeholder={text('tableTab.to')}
                               onChange={(e) => upd({ value2: e.target.value })}
                               onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) applyRow(i); }}
                             />
@@ -1083,7 +1090,7 @@ function DataView({
                   disabled={!isApplied(f) && !isValidFilter(f)}
                   onClick={() => toggleRow(i)}
                 >
-                  {isApplied(f) ? 'Applied' : 'Apply'}
+                  <UiLabel>{isApplied(f) ? 'Applied' : 'Apply'}</UiLabel>
                 </button>
                 <button className="btn small ghost" onClick={() => removeRow(i)}>
                   ✕
@@ -1099,9 +1106,9 @@ function DataView({
               className="btn small"
               onClick={() => commitFilters([])}
             >
-              Clear
+              <UiLabel>Clear</UiLabel>
             </button>
-            <button className="btn small primary" disabled={!draftFilters.some(isValidFilter)} onClick={() => applyOnly(draftFilters)}>Apply All</button>
+            <button className="btn small primary" disabled={!draftFilters.some(isValidFilter)} onClick={() => applyOnly(draftFilters)}><UiLabel>Apply All</UiLabel></button>
           </div>
         </div>
       )}
@@ -1148,6 +1155,8 @@ function DataView({
             editing={gridEditing}
             sort={sort}
             onSort={toggleSort}
+            onSetSort={(next) => { setOffset(0); setSort(next); }}
+            onFilterColumn={structure ? filterColumn : undefined}
             rowOffset={result.offset}
             emptyText={filters.length ? 'No rows match the filter.' : offset > 0 ? 'No rows on this page.' : 'This table has no rows.'}
             onRefresh={() => void useApp.getState().refreshTab(tabId)}
@@ -1163,13 +1172,13 @@ function DataView({
         {loading && <Spinner />}
         {result && (
           <>
-            {result.hasMore ? <span className="pill info">More rows available</span> : <span className="pill">End of data</span>}
+            {result.hasMore ? <span className="pill info"><UiLabel>More rows available</UiLabel></span> : <span className="pill">End of data</span>}
             <span className="muted">{formatDuration(result.durationMs)}</span>
           </>
         )}
         </div>
         {result && (<span className="table-row-count">
-              {rowsShown === 0 ? 'No rows' : `Rows ${(result.offset + 1).toLocaleString()}–${(result.offset + rowsShown).toLocaleString()}`}
+              <UiLabel>{rowsShown === 0 ? 'No rows' : `Rows ${(result.offset + 1).toLocaleString()}–${(result.offset + rowsShown).toLocaleString()}`}</UiLabel>
               {result.totalRows !== undefined && (rowsShown > 0 || result.totalRows !== '0')
                 ? ` of ${BigInt(result.totalRows).toLocaleString()} rows`
                 : ''}
@@ -1177,7 +1186,7 @@ function DataView({
               {!!deleteCount && ` · ${plural(deleteCount, 'pending deletion')}`}
             </span>)}
         <div className="table-status-pagination">
-        <span className="muted">Rows per page</span>
+        <span className="muted"><UiLabel>Rows per page</UiLabel></span>
         <select
           className="select"
           style={{ height: 22 }}
@@ -1202,13 +1211,17 @@ function DataView({
       </div>
 
       {showSql && (
-        <Modal title="Filter SQL" onClose={() => setShowSql(false)} footer={<button className="btn" onClick={() => setShowSql(false)}>Close</button>}>
+        <Modal title="Filter SQL" onClose={() => setShowSql(false)} footer={<button className="btn" onClick={() => setShowSql(false)}><UiLabel>Close</UiLabel></button>}>
           <div className="col">
-            <span className="muted small">{error ? 'The request failed. This preview is rebuilt from the last submitted filters, sort and page.' : 'SQL executed for the last submitted filters, sort and page.'} Unapplied changes are not included.</span>
+            <span className="muted small">
+              {error ? text('tableTab.theRequestFailedThisPreviewIsRebuiltFrom')
+                : text('tableTab.sqlExecutedForTheLastSubmittedFiltersSort')}
+              {' '}{text('tableTab.unappliedChangesAreNotIncluded')}
+            </span>
             {sqlError ? <ErrorView error={sqlError} /> : !sqlPreview ? <Spinner /> : <>
               <pre className="sql">{sqlPreview.sql}</pre>
               {sqlPreview.params.length > 0 && <>
-                <b>Bound values</b>
+                <b><UiLabel>Bound values</UiLabel></b>
                 <div className="scroll" style={{ maxHeight: 180 }}>
                   <table className="list"><tbody>
                     {sqlPreview.params.map((param, i) => <tr key={i}>
@@ -1241,7 +1254,7 @@ function DataView({
             {
               id: 'all',
               label: filters.length ? 'All rows matching the filter' : 'All rows in the table',
-              detail: `Runs SELECT without paging${sort ? `, sorted by ${sort.column}` : ''} and streams every row to the file.`,
+              detail: `Runs SELECT without paging${sort ? `, sorted by ${[sort, ...(sort.then ?? [])].map(({ column }) => column).join(', ')}` : ''} and streams every row to the file.`,
               scope: { kind: 'table', profileId, object, filters, sort },
             },
           ]}
@@ -1287,9 +1300,9 @@ function StructureEditor({ types, postgres, structure, edits, onChange, saving, 
   return <div className="scroll structure-editor">
     <div className="row">
       {edits.length > 0 && <><span>Unsaved structure changes · ⌘S to save</span>
-        <button className="btn small" disabled={saving} onClick={() => onChange([])}>Discard all</button></>}
+        <button className="btn small" disabled={saving} onClick={() => onChange([])}><UiLabel>Discard all</UiLabel></button></>}
       <span className="spacer" />
-      <button className="btn small" disabled={saving} onClick={onRefresh}>Refresh</button>
+      <button className="btn small" disabled={saving} onClick={onRefresh}><UiLabel>Refresh</UiLabel></button>
       <button className="btn small primary" disabled={saving || !edits.length} onClick={onSave}>Save structure</button>
     </div>
     {error && <ErrorView error={error} />}
@@ -1415,7 +1428,7 @@ function StructureView({ structure, error, onRefresh }: { structure: TableStruct
     <div className="scroll" style={{ flex: 1, padding: '6px 14px 24px' }}>
       <div className="row" style={{ margin: '8px 0' }}>
         <span className="section-label" style={{ padding: 0 }}>
-          Columns
+          <UiLabel>Columns</UiLabel>
         </span>
         <span className="pill">{structure.columns.length}</span>
         <span className="spacer" />
@@ -1428,12 +1441,12 @@ function StructureView({ structure, error, onRefresh }: { structure: TableStruct
           <thead>
             <tr>
               <th style={{ width: 36 }}>#</th>
-              <th>Name</th>
-              <th>Type</th>
+              <th><UiLabel>Name</UiLabel></th>
+              <th><UiLabel>Type</UiLabel></th>
               <th>Nullable</th>
-              <th>Default</th>
+              <th><UiLabel>Default</UiLabel></th>
               <th>Key</th>
-              <th>Comment</th>
+              <th><UiLabel>Comment</UiLabel></th>
             </tr>
           </thead>
           <tbody>
@@ -1468,8 +1481,8 @@ function StructureView({ structure, error, onRefresh }: { structure: TableStruct
         <table className="list">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Columns</th>
+              <th><UiLabel>Name</UiLabel></th>
+              <th><UiLabel>Columns</UiLabel></th>
               <th>Unique</th>
               <th>Definition</th>
             </tr>
@@ -1501,9 +1514,9 @@ function StructureView({ structure, error, onRefresh }: { structure: TableStruct
         <table className="list">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Columns</th>
+              <th><UiLabel>Name</UiLabel></th>
+              <th><UiLabel>Type</UiLabel></th>
+              <th><UiLabel>Columns</UiLabel></th>
               <th>Definition / references</th>
             </tr>
           </thead>

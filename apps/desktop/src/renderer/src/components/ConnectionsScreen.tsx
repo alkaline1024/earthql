@@ -1,3 +1,5 @@
+import { AppMessage, UiLabel } from './LocalizedText';
+import { useAppMessage } from '../app-language';
 import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
@@ -305,22 +307,22 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
           <span className="spacer" />
           {anyOpen && (
             <button type="button" className="btn small ghost no-drag" onClick={() => setScreen('workspace')}>
-              Workspace <span className="sidebar-chevron" aria-hidden="true" />
+              <UiLabel>Workspace</UiLabel> <span className="sidebar-chevron" aria-hidden="true" />
             </button>
           )}
         </div>
         <div className="row" style={{ padding: '0 14px 8px' }}>
-          <b style={{ fontSize: 15 }}>Connections</b>
+          <b style={{ fontSize: 15 }}><UiLabel>Connections</UiLabel></b>
           <span className="spacer" />
           <button className="btn small" onClick={() => startNew()}>
-            ＋ New
+            <UiLabel>＋ New</UiLabel>
           </button>
         </div>
         <div className="row" style={{ padding: '0 14px 8px', flexWrap: 'wrap' }}>
-          <button type="button" className="btn small ghost" onClick={() => setQuickStartOpen(true)}>Quick Start</button>
+          <button type="button" className="btn small ghost" onClick={() => setQuickStartOpen(true)}><UiLabel>Quick Start</UiLabel></button>
           <span className="spacer" />
-          <button className="btn small" title="Import a TablePlus connection file" onClick={() => setTransfer('import')}>Import…</button>
-          <button className="btn small" title="Export connections to TablePlus" disabled={!exportable} onClick={() => beginExport(null)}>Export…</button>
+          <button className="btn small" title="Import a TablePlus connection file" onClick={() => setTransfer('import')}><UiLabel>Import…</UiLabel></button>
+          <button className="btn small" title="Export connections to TablePlus" disabled={!exportable} onClick={() => beginExport(null)}><UiLabel>Export…</UiLabel></button>
         </div>
         <div className="conn-toolbar-divider" role="separator" />
         <div className="scroll grow conn-selection-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Connections" aria-multiselectable="true"
@@ -456,7 +458,7 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
               <strong>EarthQL</strong>
               <ReleaseNotesButton onOpen={onOpenReleaseNotes} />
             </div>
-            <p>Your databases, together in one workspace.</p>
+            <p><UiLabel>Your databases, together in one workspace.</UiLabel></p>
           </div>
         </section>
       </div>
@@ -517,23 +519,23 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
           <ContextMenuItem icon="delete" label={`Delete${selectedIds.length > 1 ? ` ${selectedIds.length} connections` : ' connection'}…`} disabled={!selectedIds.length} destructive onClick={() => { setMenu(null); setDeleteIds([...selectedIds]); }} />
         </div>, document.body)}
       {quickStartOpen && !deferQuickStart && <Modal narrow title="Quick Start" onClose={dismissQuickStart} footer={
-        <button type="button" className="btn small" onClick={dismissQuickStart}>Skip</button>
+        <button type="button" className="btn small" onClick={dismissQuickStart}><UiLabel>Skip</UiLabel></button>
       }>
         <div className="col">
-          <p className="muted" style={{ margin: 0 }}>Bring your connections into EarthQL and open them side by side.</p>
+          <p className="muted" style={{ margin: 0 }}><AppMessage id="connectionsScreen.bringYourConnectionsIntoEarthqlAndOpenThem" /></p>
           <div className="col">
             <b>Bring your TablePlus connections</b>
-            <span>Have a TablePlus connection file? Import it to get started.</span>
+            <span><AppMessage id="connectionsScreen.haveATableplusConnectionFileImportItTo" /></span>
             <div><button type="button" className="btn" onClick={() => {
               dismissQuickStart();
               setTransfer('import');
-            }}>Import from TablePlus…</button></div>
+            }}><UiLabel>Import from TablePlus…</UiLabel></button></div>
           </div>
           <div className="col">
-            <b>Add a connection</b>
-            <span>For Databricks, have your Server Hostname, HTTP Path and access token or OAuth credentials ready.</span>
+            <b><UiLabel>Add a connection</UiLabel></b>
+            <span><AppMessage id="connectionsScreen.forDatabricksHaveYourServerHostnameHttpPath" /></span>
             <div className="row">
-              <button type="button" className="btn" onClick={() => { dismissQuickStart(); startNew(); }}>New Connection</button>
+              <button type="button" className="btn" onClick={() => { dismissQuickStart(); startNew(); }}><UiLabel>New Connection</UiLabel></button>
               <button type="button" className="btn primary" onClick={() => {
                 dismissQuickStart();
                 startNew();
@@ -543,16 +545,16 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
           </div>
           <div className="col">
             <b>Work across connections</b>
-            <span>Open another connection from Connections. In the Workspace, use ⌘T to open a SQL Query and drag a tab to the left, right or bottom edge to split the view.</span>
+            <span><AppMessage id="connectionsScreen.openAnotherConnectionFromConnectionsInTheWorkspace" /></span>
           </div>
         </div>
       </Modal>}
       {groupEditor && <Modal narrow title={groupEditor.id ? 'Rename group' : 'New group'} onClose={() => setGroupEditor(null)}>
         <form onSubmit={saveGroup} style={{ display: 'grid', gap: 12 }}>
-          <label>Group name<input className="input" style={{ width: '100%', marginTop: 6 }} autoFocus value={groupEditor.name} onChange={(e) => setGroupEditor({ ...groupEditor, name: e.target.value })} /></label>
+          <label><UiLabel>Group name</UiLabel><input className="input" style={{ width: '100%', marginTop: 6 }} autoFocus value={groupEditor.name} onChange={(e) => setGroupEditor({ ...groupEditor, name: e.target.value })} /></label>
           {!groupEditor.id && groupEditor.ids.length > 0 && <span className="muted">Move {groupEditor.ids.length} selected connections into this group.</span>}
-          {groupError && <span role="alert" style={{ color: 'var(--danger)' }}>{groupError}</span>}
-          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn" type="button" onClick={() => setGroupEditor(null)}>Cancel</button><button className="btn primary" type="submit">{groupEditor.id ? 'Save' : 'Create group'}</button></div>
+          {groupError && <span role="alert" style={{ color: 'var(--danger)' }}><UiLabel>{groupError}</UiLabel></span>}
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn" type="button" onClick={() => setGroupEditor(null)}><UiLabel>Cancel</UiLabel></button><button className="btn primary" type="submit"><UiLabel>{groupEditor.id ? 'Save' : 'Create group'}</UiLabel></button></div>
         </form>
       </Modal>}
       {deleteIds && <Modal title={`Delete ${deleteIds.length} connection${deleteIds.length === 1 ? '' : 's'}?`} onClose={() => { if (!deleting) setDeleteIds(null); }}>
@@ -560,7 +562,7 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
         <ul>{profiles.filter(({ profile }) => deleteIds.includes(profile.id)).map(({ profile }) => <li key={profile.id}>{profile.name || '(unnamed)'}</li>)}</ul>
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button className="btn" disabled={deleting} onClick={() => setDeleteIds(null)}>Keep</button>
-          <button className="btn danger" disabled={deleting} onClick={() => void deleteSelected()}>{deleting ? 'Deleting…' : 'Delete'}</button>
+          <button className="btn danger" disabled={deleting} onClick={() => void deleteSelected()}><UiLabel>{deleting ? 'Deleting…' : 'Delete'}</UiLabel></button>
         </div>
       </Modal>}
       <div className="conn-detail">
@@ -613,7 +615,7 @@ export function ConnectionsScreen({ initialNew, initialProfileId, deferQuickStar
             <ReleaseNotesButton onOpen={onOpenReleaseNotes} />
             <p>Connect to PostgreSQL, MySQL, Databricks or Microsoft SQL Server.</p>
             <button className="btn primary" onClick={() => startNew()}>
-              Add a connection
+              <UiLabel>Add a connection</UiLabel>
             </button>
           </div>
         )}
@@ -679,13 +681,11 @@ function ConnectionTransfer({ mode, selectedIds, onClose }: {
     <Modal narrow title={isImport ? 'Import from TablePlus' : 'Export to TablePlus'} onClose={() => !busy && onClose()}>
       <form onSubmit={(event) => void submit(event)} style={{ display: 'grid', gap: 12 }}>
         <p className="muted" style={{ margin: 0 }}>
-          PostgreSQL, MySQL, and SQL Server profiles. {isImport
-            ? 'Database passwords included in encrypted TablePlus files are saved to Keychain. Existing passwords are kept.'
-            : 'Enter database passwords separately in TablePlus after transfer. SSH-tunneled and Databricks profiles are skipped.'}
+          <AppMessage id={isImport ? 'connectionsScreen.tablePlusImportHelp' : 'connectionsScreen.tablePlusExportHelp'} />
         </p>
         {!isImport && selectedIds && (
           <label>
-            Connections
+            <UiLabel>Connections</UiLabel>
             <select aria-label="Connections to export" style={{ width: '100%' }} value={scope} disabled={busy} onChange={(event) => setScope(event.target.value)}>
               <option value="selected">Selected ({selectedIds.length})</option>
               <option value="all">All supported connections</option>
@@ -698,9 +698,9 @@ function ConnectionTransfer({ mode, selectedIds, onClose }: {
         </label>
         {error && <ErrorView error={error} compact />}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn" type="button" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn" type="button" disabled={busy} onClick={onClose}><UiLabel>Cancel</UiLabel></button>
           <button className="btn primary" type="submit" disabled={busy || (!isImport && !password)}>
-            {busy ? <Spinner /> : isImport ? 'Choose File…' : 'Save File…'}
+            <UiLabel>{busy ? <Spinner /> : isImport ? 'Choose File…' : 'Save File…'}</UiLabel>
           </button>
         </div>
       </form>
@@ -711,8 +711,8 @@ function ConnectionTransfer({ mode, selectedIds, onClose }: {
 function DriverPicker({ onPick }: { onPick: (d: DriverId) => void }) {
   return (
     <div>
-      <h1>New connection</h1>
-      <p className="muted">Choose a database type.</p>
+      <h1><UiLabel>New connection</UiLabel></h1>
+      <p className="muted"><AppMessage id="connectionsScreen.chooseADatabaseType" /></p>
       <div className="driver-grid">
         {(Object.keys(DRIVER_LABELS) as DriverId[]).map((d) => (
           <div key={d} className="driver-card" onClick={() => onPick(d)}>
@@ -757,6 +757,7 @@ function ProfileEditor({
   onDeleted?: () => void;
   onDuplicate?: () => void;
 }) {
+  const text = useAppMessage();
   const sc = useShortcuts();
   const { loadProfiles, connect, disconnectProfile, toast } = useApp();
   const [p, setP] = useState<ConnectionProfile>(initial);
@@ -890,11 +891,11 @@ function ProfileEditor({
         {!isNew && (
           <>
             {connected && !connecting ? (
-              <span className="pill ok">Connected</span>
+              <span className="pill ok"><UiLabel>Connected</UiLabel></span>
             ) : (
               <>
                 <button type="button" className="btn primary" onClick={onConnect} disabled={connecting || dirty} aria-busy={connecting}>
-                  {connecting ? <Spinner /> : null} Connect
+                  {connecting ? <Spinner /> : null} <UiLabel>Connect</UiLabel>
                 </button>
                 {connecting && onStopConnect && <button type="button" className="btn icon ghost"
                   aria-label="Stop connecting" title="Stop connecting" onClick={onStopConnect}>
@@ -913,10 +914,10 @@ function ProfileEditor({
       )}
 
       <div className="form">
-        <span className="lbl">Name</span>
-        <input className="input" value={p.name} placeholder="e.g. Orders DB" onChange={(e) => set('name', e.target.value)} autoFocus={isNew} />
+        <span className="lbl"><UiLabel>Name</UiLabel></span>
+        <input className="input" value={p.name} placeholder={text('connectionsScreen.eGOrdersDb')} onChange={(e) => set('name', e.target.value)} autoFocus={isNew} />
 
-        <span className="lbl">Environment</span>
+        <span className="lbl"><UiLabel>Environment</UiLabel></span>
         <div className="env-chips">
           {ENV_PRESETS.map((e) => (
             <span
@@ -932,15 +933,15 @@ function ProfileEditor({
           <input className="input" style={{ width: 120 }} value={p.env.name} onChange={(e) => set('env', { ...p.env, name: e.target.value })} title="Custom label" />
           <input type="color" value={p.env.color} onChange={(e) => set('env', { ...p.env, color: e.target.value })} title="Colour" style={{ width: 28, height: 24, border: 'none', background: 'none' }} />
         </div>
-        <span className="help">Shown on every tab and on every write confirmation for this connection.</span>
+        <span className="help"><AppMessage id="connectionsScreen.shownOnEveryTabAndOnEveryWrite" /></span>
 
-        <label className="lbl" htmlFor="query-alert-level">Alert level</label>
+        <label className="lbl" htmlFor="query-alert-level"><UiLabel>Alert level</UiLabel></label>
         <select id="query-alert-level" className="select" value={queryAlertLevel(p)} onChange={(event) => {
           if (isQueryAlertLevel(event.target.value)) set('queryAlertLevel', event.target.value);
         }}>
-          {QUERY_ALERT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          {QUERY_ALERT_OPTIONS.map(({ value, label }) => <option key={value} value={value}><UiLabel>{label}</UiLabel></option>)}
         </select>
-        <span className="help">Applies to SQL queries run from this connection.</span>
+        <span className="help"><AppMessage id="connectionsScreen.appliesToSqlQueriesRunFromThisConnection" /></span>
 
 
         {p.driver === 'databricks' ? (
@@ -952,49 +953,49 @@ function ProfileEditor({
               type="password"
               value=""
               autoComplete="off"
-              placeholder="Paste a Databricks OAuth M2M JDBC URL"
+              placeholder={text('connectionsScreen.pasteADatabricksOauthM2mJdbcUrl')}
               onChange={() => {}}
               onPaste={(e) => { e.preventDefault(); pasteJdbc(e.clipboardData.getData('text')); }}
             />
-            <span className="help">Paste to fill the connection fields. The URL is not saved; its secret is stored in Keychain when you save.</span>
-            {jdbcMessage && <span className="help" style={jdbcMessage.ok ? undefined : { color: 'var(--danger)' }} role="status">{jdbcMessage.text}</span>}
+            <span className="help"><AppMessage id="connectionsScreen.pasteToFillTheConnectionFieldsTheUrl" /></span>
+            {jdbcMessage && <span className="help" style={jdbcMessage.ok ? undefined : { color: 'var(--danger)' }} role="status"><UiLabel>{jdbcMessage.text}</UiLabel></span>}
             <span className="lbl">Server Hostname</span>
             <input className="input mono" value={p.host} placeholder="dbc-a1b2c3d4-e5f6.cloud.databricks.com" onChange={(e) => set('host', e.target.value)} />
             <span className="lbl">HTTP Path</span>
             <input className="input mono" value={p.httpPath} placeholder="/sql/1.0/warehouses/1234567890abcdef" onChange={(e) => set('httpPath', e.target.value)} />
-            <span className="help">From the SQL warehouse → Connection details.</span>
-            <span className="lbl">Authentication</span>
+            <span className="help"><AppMessage id="connectionsScreen.fromTheSqlWarehouseConnectionDetails" /></span>
+            <span className="lbl"><UiLabel>Authentication</UiLabel></span>
             <div className="segmented">
               <button className={p.authMode === 'oauth-m2m' ? 'on' : ''} onClick={() => set('authMode', 'oauth-m2m')}>
                 OAuth M2M (service principal)
               </button>
               <button className={p.authMode === 'access-token' ? 'on' : ''} onClick={() => set('authMode', 'access-token')}>
-                Access token
+                <UiLabel>Access token</UiLabel>
               </button>
             </div>
             {p.authMode === 'oauth-m2m' ? (
               <>
                 <span className="lbl">Client ID</span>
-                <input className="input mono" value={p.clientId ?? ''} placeholder="service principal application ID" onChange={(e) => set('clientId', e.target.value)} />
+                <input className="input mono" value={p.clientId ?? ''} placeholder={text('connectionsScreen.servicePrincipalApplicationId')} onChange={(e) => set('clientId', e.target.value)} />
                 {/azuredatabricks\.net/i.test(p.host) && (
                   <>
                     <span className="lbl">Azure tenant ID</span>
-                    <input className="input mono" value={p.azureTenantId ?? ''} placeholder="optional — only for Microsoft Entra ID service principals" onChange={(e) => set('azureTenantId', e.target.value)} />
+                    <input className="input mono" value={p.azureTenantId ?? ''} placeholder={text('connectionsScreen.optionalOnlyForMicrosoftEntraIdServicePrincipals')} onChange={(e) => set('azureTenantId', e.target.value)} />
                   </>
                 )}
               </>
             ) : null}
             <span className="lbl">Catalog</span>
-            <input className="input" value={p.catalog ?? ''} placeholder="optional, e.g. main" onChange={(e) => set('catalog', e.target.value)} />
+            <input className="input" value={p.catalog ?? ''} placeholder={text('connectionsScreen.optionalEGMain')} onChange={(e) => set('catalog', e.target.value)} />
             <span className="lbl">Schema</span>
-            <input className="input" value={p.schema ?? ''} placeholder="optional, e.g. default" onChange={(e) => set('schema', e.target.value)} />
+            <input className="input" value={p.schema ?? ''} placeholder={text('connectionsScreen.optionalEGDefault')} onChange={(e) => set('schema', e.target.value)} />
           </>
         ) : (
           <>
-            <span className="lbl">{p.driver === 'mssql' ? 'Server Hostname' : 'Host'}</span>
+            <span className="lbl"><UiLabel>{p.driver === 'mssql' ? 'Server Hostname' : 'Host'}</UiLabel></span>
             <div className="row">
               <input className="input mono grow" value={p.host} onChange={(e) => set('host', e.target.value)} />
-              <span className="muted">Port</span>
+              <span className="muted"><UiLabel>Port</UiLabel></span>
               <input
                 className="input mono"
                 style={{ width: 80 }}
@@ -1003,37 +1004,37 @@ function ProfileEditor({
                 onChange={(e) => set('port', Number(e.target.value.replace(/\D/g, '')) || 0)}
               />
             </div>
-            <span className="lbl">SSH tunnel</span>
+            <span className="lbl"><UiLabel>SSH tunnel</UiLabel></span>
             <label className="check"><input type="checkbox" checked={!!p.ssh}
-              onChange={(event) => set('ssh', event.target.checked ? { host: '', port: 22, user: '', hostKeyFingerprint: '' } : undefined)} />Connect through SSH</label>
+              onChange={(event) => set('ssh', event.target.checked ? { host: '', port: 22, user: '', hostKeyFingerprint: '' } : undefined)} /><UiLabel>Connect through SSH</UiLabel></label>
             {p.ssh && <>
               <span className="lbl">SSH host</span>
               <div className="row">
                 <input className="input mono grow" aria-label="SSH host" value={p.ssh.host} onChange={(event) => set('ssh', { ...p.ssh, host: event.target.value })} />
-                <span className="muted">Port</span>
+                <span className="muted"><UiLabel>Port</UiLabel></span>
                 <input className="input mono" style={{ width: 80 }} aria-label="SSH port" value={p.ssh.port || ''}
                   onChange={(event) => set('ssh', { ...p.ssh, port: Number(event.target.value.replace(/\D/g, '')) || 0 })} />
               </div>
               <span className="lbl">SSH user</span>
               <input className="input mono" aria-label="SSH user" value={p.ssh.user} onChange={(event) => set('ssh', { ...p.ssh, user: event.target.value })} />
-              <span className="lbl">Host-key fingerprint</span>
+              <span className="lbl"><UiLabel>Host-key fingerprint</UiLabel></span>
               <input className="input mono" aria-label="SSH host-key fingerprint" value={p.ssh.hostKeyFingerprint} placeholder="SHA256:…"
                 onChange={(event) => set('ssh', { ...p.ssh, hostKeyFingerprint: event.target.value.trim() })} />
-              <span className="help">Verify the SHA256 fingerprint independently. Authentication uses keys loaded into the SSH agent available to EarthQL.</span>
+              <span className="help"><AppMessage id="connectionsScreen.verifyTheSha256FingerprintIndependentlyAuthenticationUsesKeys" /></span>
             </>}
-            <span className="lbl">Database</span>
+            <span className="lbl"><UiLabel>Database</UiLabel></span>
             <div className="row">
               <input
                 className="input mono grow"
                 value={p.database ?? ''}
-                placeholder={p.driver === 'mssql' ? 'optional — login default' : p.driver === 'mysql' ? 'optional default database' : ''}
+                placeholder={p.driver === 'mssql' ? text('connectionsScreen.optionalLoginDefault') : p.driver === 'mysql' ? text('connectionsScreen.optionalDefaultDatabase') : ''}
                 onChange={(e) => set('database', e.target.value)}
               />
               {p.driver === 'mssql' && <button type="button" className="btn" aria-label="Choose database" title="Choose database" onClick={() => void pickDatabase()}>…</button>}
             </div>
-            <span className="lbl">Username</span>
+            <span className="lbl"><UiLabel>Username</UiLabel></span>
             <input className="input mono" value={p.user} onChange={(e) => set('user', e.target.value)} />
-            {p.driver === 'mssql' && <span className="help">SQL Server Authentication (SQL login).</span>}
+            {p.driver === 'mssql' && <span className="help"><AppMessage id="connectionsScreen.sqlServerAuthenticationSqlLogin" /></span>}
           </>
         )}
 
@@ -1047,7 +1048,7 @@ function ProfileEditor({
             onForget={() => setClearSecret((c) => ({ ...c, [f]: true }))}
           />
         ))}
-        <span className="help">EarthQL uses free ad-hoc signing. After an update, macOS may ask for your login Keychain password again when connecting, even if you previously chose Always Allow.</span>
+        <span className="help"><AppMessage id="connectionsScreen.earthqlUsesFreeAdHocSigningAfterAn" /></span>
 
         {p.driver !== 'databricks' && (
           <>
@@ -1055,37 +1056,37 @@ function ProfileEditor({
             <div className="segmented">
               {tlsModes.map((m) => (
                 <button key={m.mode} className={p.tls.mode === m.mode ? 'on' : ''} onClick={() => set('tls', { ...p.tls, mode: m.mode })}>
-                  {m.label}
+                  <UiLabel>{m.label}</UiLabel>
                 </button>
               ))}
             </div>
             {p.tls.mode === 'verify' && (
               <>
-                <span className="lbl">CA certificate</span>
+                <span className="lbl"><UiLabel>CA certificate</UiLabel></span>
                 <textarea
                   className="textarea"
                   rows={4}
-                  placeholder="Optional PEM (-----BEGIN CERTIFICATE-----). Leave empty to use the system trust store."
+                  placeholder={text('connectionsScreen.optionalPemBeginCertificateLeaveEmptyToUse')}
                   value={p.tls.caCert ?? ''}
                   onChange={(e) => set('tls', { ...p.tls, caCert: e.target.value })}
                 />
                 <span className="lbl">Server name</span>
-                <input className="input mono" placeholder="optional override for certificate host name" value={p.tls.serverName ?? ''} onChange={(e) => set('tls', { ...p.tls, serverName: e.target.value })} />
+                <input className="input mono" placeholder={text('connectionsScreen.optionalOverrideForCertificateHostName')} value={p.tls.serverName ?? ''} onChange={(e) => set('tls', { ...p.tls, serverName: e.target.value })} />
               </>
             )}
-            {p.tls.mode === 'require' && <span className="help">Traffic is encrypted but the server certificate is not verified.</span>}
+            {p.tls.mode === 'require' && <span className="help"><AppMessage id="connectionsScreen.trafficIsEncryptedButTheServerCertificateIs" /></span>}
           </>
         )}
         {p.driver === 'databricks' && (
           <>
             <span className="lbl">TLS</span>
-            <span className="muted">Always on (HTTPS to the workspace).</span>
+            <span className="muted"><AppMessage id="connectionsScreen.alwaysOnHttpsToTheWorkspace" /></span>
           </>
         )}
       </div>
 
       {databasePicker && <Modal narrow title="Choose database" onClose={() => { databaseRequest.current++; setDatabasePicker(false); }}>
-        <input className="input" style={{ width: '100%', marginBottom: 10 }} autoFocus placeholder="Search databases…" value={databaseSearch} onChange={(e) => setDatabaseSearch(e.target.value)} />
+        <input className="input" style={{ width: '100%', marginBottom: 10 }} autoFocus placeholder={text('connectionsScreen.searchDatabases')} value={databaseSearch} onChange={(e) => setDatabaseSearch(e.target.value)} />
         {databaseLoading ? <div className="muted"><Spinner /> Loading databases…</div> : databaseError ? <ErrorView error={databaseError} /> : (
           <div className="database-picker-list">
             {databases.filter((node) => node.name.toLocaleLowerCase().includes(databaseSearch.toLocaleLowerCase())).map((node) => (
@@ -1100,20 +1101,20 @@ function ProfileEditor({
 
       <div className="row" style={{ marginTop: 22, gap: 8 }}>
         <button className="btn" onClick={() => void runTest()} disabled={testing}>
-          {testing ? <Spinner /> : null} Test Connection
+          {testing ? <Spinner /> : null} <UiLabel>Test Connection</UiLabel>
         </button>
         <span className="spacer" />
         {saveErr && <span style={{ color: 'var(--danger)', fontSize: 12 }}>{saveErr}</span>}
         {isNew && (
           <button className="btn" onClick={onCancel}>
-            Cancel
+            <UiLabel>Cancel</UiLabel>
           </button>
         )}
         <button ref={saveButton} className="btn" aria-keyshortcuts={sc.aria('save')} title={sc.hint('Save connection', 'save')} onClick={() => void save(false)} disabled={saving || (!isNew && !dirty)}>
-          Save
+          <UiLabel>Save</UiLabel>
         </button>
         <button className="btn primary" onClick={() => void save(true)} disabled={saving} aria-busy={saving}>
-          {saving ? <Spinner /> : null} {isNew ? 'Save & Connect' : 'Save & Reconnect'}
+          {saving ? <Spinner /> : null} <UiLabel>{isNew ? 'Save & Connect' : 'Save & Reconnect'}</UiLabel>
         </button>
       </div>
 
@@ -1127,11 +1128,11 @@ function ProfileEditor({
       {!isNew && (
         <div className="row" style={{ marginTop: 28, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
           <button className="btn small" onClick={onDuplicate}>
-            Duplicate
+            <UiLabel>Duplicate</UiLabel>
           </button>
           {connected && (
             <button className="btn small" onClick={() => { void disconnectProfile(p.id).catch((e) => toast('error', errorInfo(e).message)); }}>
-              Disconnect
+              <UiLabel>Disconnect</UiLabel>
             </button>
           )}
           <span className="spacer" />
@@ -1142,12 +1143,12 @@ function ProfileEditor({
                 Keep
               </button>
               <button className="btn small danger" onClick={() => void remove()}>
-                Delete
+                <UiLabel>Delete</UiLabel>
               </button>
             </>
           ) : (
             <button className="btn small ghost" style={{ color: 'var(--danger)' }} onClick={() => setConfirmDelete(true)}>
-              Delete connection
+              <UiLabel>Delete connection</UiLabel>
             </button>
           )}
         </div>
@@ -1169,21 +1170,23 @@ function SecretInput({
   onChange: (v: string) => void;
   onForget: () => void;
 }) {
+  const text = useAppMessage();
   return (
     <>
-      <span className="lbl">{label}</span>
+      <span className="lbl"><UiLabel>{label}</UiLabel></span>
       <div className="row">
         <input
           className="input mono grow"
           type="password"
           autoComplete="off"
           value={value}
-          placeholder={stored === null ? 'Leave blank to use a saved Keychain value, if available' : stored ? '•••••••• saved in Keychain — type to replace' : ''}
+          placeholder={stored === null ? text('connectionsScreen.leaveBlankToUseASavedKeychainValue')
+            : stored ? text('connectionsScreen.savedInKeychainTypeToReplace') : ''}
           onChange={(e) => onChange(e.target.value)}
         />
         {stored !== false && !value && (
           <button className="btn small ghost" onClick={onForget} title="Remove the saved value from the Keychain when you save">
-            Forget
+            <UiLabel>Forget</UiLabel>
           </button>
         )}
       </div>

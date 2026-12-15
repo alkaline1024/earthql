@@ -1,3 +1,4 @@
+import { AppMessage, RichAppMessage, UiLabel } from './LocalizedText';
 import { MaterialIcon } from './MaterialIcon';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -75,7 +76,7 @@ function SchemaPicker({ profileId, label, onChange, disabled, initialSource }: {
       {schemas.map((node, index) => <option value={index} key={JSON.stringify([node.path, node.name])}>{node.name}</option>)}
     </select></label>}
     {loading && <span><Spinner /> Loading locations…</span>}
-    {error && <span className="err" role="alert">{error}</span>}
+    {error && <span className="err" role="alert"><UiLabel>{error}</UiLabel></span>}
   </fieldset>;
 }
 
@@ -222,7 +223,7 @@ export function SchemaTools({ profileId, initialTables, onClose, restored }: { p
       <MaterialIcon name={fullscreen ? 'fullscreenExit' : 'fullscreen'} size={16} />
     </button></>}>
     <div className="er-diagram-content" inert={detaching}>
-      {detachError && <div className="err er-diagram-detach-error" role="alert">{detachError}</div>}
+      {detachError && <div className="err er-diagram-detach-error" role="alert"><UiLabel>{detachError}</UiLabel></div>}
       <nav className="er-diagram-menu" aria-label="Diagram menus">
         <button type="button" className="btn ghost icon" aria-label={`Source & scan${sourceStatus ? ` · ${sourceStatus}` : ''}`}
           title={`Source & scan${sourceStatus ? ` · ${sourceStatus}` : ''}`} aria-pressed={panel === 'source'} aria-expanded={panel === 'source'} aria-controls={sidebarId} onClick={() => togglePanel('source')}>
@@ -240,28 +241,28 @@ export function SchemaTools({ profileId, initialTables, onClose, restored }: { p
       <div id={sidebarId} className="er-diagram-sidebar-shell" ref={sidebar} hidden={panel === null} style={{ width: sidebarWidth }}>
       <DiagramSidebar title="Source & scan" hidden={panel !== 'source'} onClose={() => setPanel(null)}>
         {!initialTables && <SchemaPicker profileId={profileId} label="Source" onChange={changeSource} disabled={busy} initialSource={restored?.source} />}
-        <p className="muted">Reads metadata for every table and view in {initialTables ? 'the selected tables’ locations' : 'the selected schema'} to find incoming relationships. Large schemas may take time.</p>
-        {busy ? <div className="er-diagram-scan-progress"><span><Spinner /> {progress}</span><button className="btn" onClick={() => { request.current += 1; setBusy(false); setStopped(true); }}>Stop</button></div>
+        <p className="muted"><AppMessage id={initialTables ? 'schemaTools.scanHelp.tables' : 'schemaTools.scanHelp.schema'} /></p>
+        {busy ? <div className="er-diagram-scan-progress"><span><Spinner /> {progress}</span><button className="btn" onClick={() => { request.current += 1; setBusy(false); setStopped(true); }}><UiLabel>Stop</UiLabel></button></div>
           : <button className="btn primary" disabled={!initialTables && !source} onClick={() => {
             if (initialTables) void run([...new Set(initialTables.map(tableGroupContainer))].map(tableGroupParent), initialTables);
             else if (source) void run([source]);
-          }}>Build diagram</button>}
+          }}><UiLabel>Build diagram</UiLabel></button>}
         {stopped && <p className="muted">Scan stopped; no results were saved.</p>}
-        {error && <p className="err" role="alert">{error}</p>}
+        {error && <p className="err" role="alert"><UiLabel>{error}</UiLabel></p>}
         {!!result?.errors.length && <details className="er-diagram-warnings">
           <summary>Incomplete metadata ({result.errors.length})</summary>
           {result.errors.map((item, index) => <div className="err" key={index}>{item}</div>)}
         </details>}
       </DiagramSidebar>
       {result && <DiagramSidebar title="Tables" hidden={panel !== 'tables'} onClose={() => setPanel(null)}>
-        <p className="muted">{selected.size} selected · Select tables to show their direct relationships.</p>
+        <p className="muted"><RichAppMessage id="schemaTools.tablesSelected" values={{ count: selected.size }} /></p>
         <input type="search" className="input er-diagram-table-search" aria-label="Search tables" placeholder="Search tables…"
           value={tableSearch} onChange={(event) => setTableSearch(event.target.value)} />
         <div className="row er-diagram-selection-actions">
-          <button type="button" className="btn small" onClick={() => setSelected(new Set(tables.map((object) => schemaObjectKey(object.object))))}>Select all</button>
-          <button type="button" className="btn small" onClick={() => setSelected(new Set())}>Clear</button>
+          <button type="button" className="btn small" onClick={() => setSelected(new Set(tables.map((object) => schemaObjectKey(object.object))))}><UiLabel>Select all</UiLabel></button>
+          <button type="button" className="btn small" onClick={() => setSelected(new Set())}><UiLabel>Clear</UiLabel></button>
         </div>
-        {search && <p className="muted">Select all and Clear apply to all tables.</p>}
+        {search && <p className="muted"><AppMessage id="schemaTools.selectAllAndClearApplyToAllTables" /></p>}
         {matchingTables.length ? (
         <div className="er-diagram-table-list">
           {matchingTables.map((object) => {
@@ -281,22 +282,22 @@ export function SchemaTools({ profileId, initialTables, onClose, restored }: { p
         ) : <p className="muted">{search ? 'No tables match your search.' : 'No tables found.'}</p>}
       </DiagramSidebar>}
       {panel === 'info' && diagram && <DiagramSidebar title="Diagram information" onClose={() => setPanel(null)}>
-        <p className="muted">Drag table headers to arrange them. Select a relationship, then drag its points or lines to adjust it. Drag or scroll the canvas to pan.</p>
-        <p className="muted">Arrows point to referenced tables. “ref” marks columns inferred from relationship metadata.</p>
+        <p className="muted"><AppMessage id="schemaTools.dragTableHeadersToArrangeThemSelectA" /></p>
+        <p className="muted"><AppMessage id="schemaTools.arrowsPointToReferencedTablesRefMarksColumns" /></p>
         <section className="er-diagram-relationships">
           <h4>Relationships ({diagram.edges.length})</h4>
           {diagram.edges.length ? diagram.edges.map((edge) => <div key={edge.key}>{edge.label}</div>) : <p className="muted">No direct foreign-key relationships found.</p>}
         </section>
       </DiagramSidebar>}
       {panel === 'export' && <DiagramSidebar title="Export diagram" onClose={() => setPanel(null)}>
-        <p className="muted">Save the entire diagram as an image, including tables outside the visible canvas.</p>
+        <p className="muted"><AppMessage id="schemaTools.saveTheEntireDiagramAsAnImageIncluding" /></p>
         <button type="button" className="btn primary" disabled={!diagram?.nodes.length || exporting} onClick={() => void exportPng()}>{exporting ? 'Exporting…' : 'Export as PNG…'}</button>
-        {exportError && <p className="err" role="alert">{exportError}</p>}
+        {exportError && <p className="err" role="alert"><UiLabel>{exportError}</UiLabel></p>}
         {exportPath && <>
           <p className="muted" role="status">Saved to {exportPath}</p>
           <div className="row er-diagram-export-actions">
             <button type="button" className="btn small" onClick={() => void openExport('file')}>Open File</button>
-            <button type="button" className="btn small" onClick={() => void openExport('folder')}>Open in Folder</button>
+            <button type="button" className="btn small" onClick={() => void openExport('folder')}><UiLabel>Open in Folder</UiLabel></button>
           </div>
         </>}
       </DiagramSidebar>}

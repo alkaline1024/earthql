@@ -1,3 +1,6 @@
+import { useAppLanguage } from '../app-language';
+import { localizeUiText } from '../../../shared/ui-labels';
+import { UiLabel } from './LocalizedText';
 import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { DRIVER_LABELS, type ConnectionProfile, type DriverId, type ErrorCategory, type ErrorInfo, type EnvironmentTag } from '@earthql/core';
 
@@ -79,10 +82,10 @@ export function ErrorView({ error, actions, compact, onDismiss }: { error: Error
     <div className={`errbox ${tone}`}>
       <div className="e-ico" aria-hidden="true">{CATEGORY_ICON[error.category] ?? '⚠︎'}</div>
       <div className="grow">
-        <div className="e-title">{categoryTitle(error.category)}</div>
-        <div className="e-msg">{error.message}</div>
-        {!compact && error.hint && <div className="e-hint">{error.hint}</div>}
-        {error.code && <div className="e-code">Code: {error.code}</div>}
+        <div className="e-title"><UiLabel>{categoryTitle(error.category)}</UiLabel></div>
+        <div className="e-msg"><UiLabel>{error.message}</UiLabel></div>
+        {!compact && error.hint && <div className="e-hint"><UiLabel>{error.hint}</UiLabel></div>}
+        {error.code && <div className="e-code"><UiLabel>Code:</UiLabel> {error.code}</div>}
         {actions && <div className="row" style={{ marginTop: 8 }}>{actions}</div>}
       </div>
       {onDismiss && (
@@ -125,6 +128,7 @@ export function Modal({
   lang?: string;
   closeLabel?: string;
 }) {
+  const language = useAppLanguage((state) => state.language);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -136,10 +140,10 @@ export function Modal({
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${narrow ? ' narrow' : ''}${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" lang={lang}>
         <div className="modal-head">
-          <h2>{title}</h2>
+          <h2>{typeof title === 'string' ? <UiLabel>{title}</UiLabel> : title}</h2>
           {headExtra}
           <span className="spacer" />
-          <button className="btn ghost icon" onClick={onClose} aria-label={closeLabel}>
+          <button className="btn ghost icon" onClick={onClose} aria-label={localizeUiText(language, closeLabel)}>
             ✕
           </button>
         </div>
@@ -155,9 +159,9 @@ export function ConfirmTarget({ profile, action, target }: { profile: Connection
   const prod = /prod/i.test(profile.env.name);
   return (
     <div className={`confirm-target${prod ? ' prod' : ''}`} style={{ '--env': profile.env.color } as CSSProperties}>
-      <span className="k">Action</span>
+      <span className="k"><UiLabel>Action</UiLabel></span>
       <b>{action}</b>
-      <span className="k">Connection</span>
+      <span className="k"><UiLabel>Connection</UiLabel></span>
       <span className="row">
         <DriverIcon driver={profile.driver} size={16} />
         <b>{profile.name}</b>

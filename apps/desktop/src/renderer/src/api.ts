@@ -22,6 +22,15 @@ async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
 
 export const api: EarthQLApi = {
   platform: bridge.platform,
+  localAi: {
+    status: () => call('localAi:status'),
+    selectModel: (modelId) => call('localAi:selectModel', modelId),
+    deleteModel: (modelId) => call('localAi:deleteModel', modelId),
+    download: (modelId) => call('localAi:download', modelId),
+    cancelDownload: (modelId) => call('localAi:cancelDownload', modelId),
+    ask: (id, modelId, request) => call('localAi:ask', id, modelId, request),
+    cancel: (id) => call('localAi:cancel', id),
+  },
   saveDiagramPng: (data) => call('diagram:savePng', data),
   openDiagramPng: (path) => call('diagram:openPng', path),
   openDiagramWindow: (state) => call('diagram:openWindow', state),
@@ -40,6 +49,7 @@ export const api: EarthQLApi = {
     install: () => call('updates:install'),
     onStatus: (cb) => bridge.on('updates:status', cb as any),
   },
+  applyAppLanguage: (language) => call('appLanguage:apply', language),
   keybindings: {
     apply: (overrides, suspended = false) => call('keybindings:apply', { overrides, suspended }),
   },
@@ -110,6 +120,10 @@ export const api: EarthQLApi = {
     remove: (id, qid) => call('saved:remove', id, qid),
   },
   tableActions: { saveStructure: (id, object, edits) => call('tableActions:saveStructure', id, object, edits), run: (profileId, request) => call('tableActions:run', profileId, request) },
+  tableCopy: {
+    check: (request) => call('tableCopy:check', request),
+    run: (request) => call('tableCopy:run', request),
+  },
   tableFiles: {
     export: (id, profileId, items, options) => call('tableFiles:export', id, profileId, items, options),
     read: (profileId, object, format, options) => call('tableFiles:read', profileId, object, format, options),

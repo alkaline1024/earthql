@@ -1,3 +1,4 @@
+import { AppMessage, RichAppMessage, UiLabel } from './LocalizedText';
 import { useMemo, useState } from 'react';
 import {
   cellToText,
@@ -150,7 +151,7 @@ export function InsertDialog({
             {issues.errors.length > 0 && <span className="small" style={{ color: 'var(--danger)' }}>{issues.errors[0]}</span>}
             <span className="spacer" />
             <button className="btn" onClick={onClose}>
-              Cancel
+              <UiLabel>Cancel</UiLabel>
             </button>
             <button className="btn primary" disabled={issues.errors.length > 0} onClick={() => void review()}>
               Review SQL…
@@ -163,7 +164,7 @@ export function InsertDialog({
             </button>
             <span className="spacer" />
             <button className="btn primary" disabled={step === 'running' || !!preview?.errors.length} onClick={() => void run()}>
-              {step === 'running' ? <Spinner /> : null} Insert {plural(rows.length, 'row')} on {profile.name}
+              {step === 'running' ? <Spinner /> : null} <UiLabel>Insert</UiLabel> {plural(rows.length, 'row')} on {profile.name}
             </button>
           </>
         ) : (
@@ -182,7 +183,7 @@ export function InsertDialog({
       {step === 'edit' && (
         <>
           <p className="muted small" style={{ marginTop: 0 }}>
-            For each cell choose <b>Value</b> (what you type, even empty text), <b>NULL</b> (no value) or <b>Default</b> (the column default).
+            <RichAppMessage id="insertDialog.cellValueChoices" values={{ value: <b><UiLabel>Value</UiLabel></b>, nullValue: <b>NULL</b>, defaultValue: <b><UiLabel>Default</UiLabel></b> }} />
           </p>
           <div className="scroll" style={{ maxHeight: 'calc(100vh - 360px)' }}>
             <table className="list">
@@ -228,7 +229,7 @@ export function InsertDialog({
                             )}
                             <div className="segmented tiny">
                               <button className={cell.mode === 'value' ? 'on' : ''} disabled={isComputed(c)} onClick={() => setCell(ri, c.name, { mode: 'value' })}>
-                                Value
+                                <UiLabel>Value</UiLabel>
                               </button>
                               <button className={cell.mode === 'null' ? 'on' : ''} disabled={c.nullable === false} onClick={() => setCell(ri, c.name, { mode: 'null' })}>
                                 NULL
@@ -238,7 +239,7 @@ export function InsertDialog({
                                 disabled={!defaultsSupported}
                                 onClick={() => setCell(ri, c.name, { mode: 'default' })}
                               >
-                                Default
+                                <UiLabel>Default</UiLabel>
                               </button>
                             </div>
                           </div>
@@ -284,13 +285,13 @@ export function InsertDialog({
         <div className="col">
           <ConfirmTarget profile={profile} action={`INSERT ${plural(rows.length, 'row')}`} target={target} />
           {privilegeUnknown && step !== 'done' && (
-            <div className="muted small">EarthQL could not check your INSERT privilege in advance; the database will enforce it.</div>
+            <div className="muted small"><AppMessage id="insertDialog.earthqlCouldNotCheckYourInsertPrivilegeIn" /></div>
           )}
           <b>SQL</b>
           <pre className="sql">{preview.sql}</pre>
           {preview.params.length > 0 && (
             <>
-              <b>Bound values</b>
+              <b><UiLabel>Bound values</UiLabel></b>
               <div className="scroll" style={{ maxHeight: 180 }}>
                 <table className="list">
                   <tbody>

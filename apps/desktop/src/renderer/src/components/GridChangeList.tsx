@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import { gridRowId, type GridChanges } from '@earthql/core';
 
 export function GridChangeList({ changes }: { changes: GridChanges }) {
@@ -10,13 +11,13 @@ export function GridChangeList({ changes }: { changes: GridChanges }) {
         </li>)}</ul>
       </li>)}
       {changes.inserts.map((values, index) => <li key={`insert-${index}`}>
-        <strong>Insert</strong>
+        <strong><UiLabel>Insert</UiLabel></strong>
         <ul>{Object.entries(values).map(([column, cell]) => <li key={column}>
           {column} <code>{cell.kind === 'value' ? cell.value : cell.kind === 'now' ? 'NOW()' : cell.kind.toUpperCase()}</code>
         </li>)}</ul>
       </li>)}
       {(changes.deletes ?? []).map(({ key }) => <li key={gridRowId(key)}>
-        <strong>Delete</strong> {key.map(({ column, value }) => `${column} = ${value}`).join(', ')}
+        <strong><UiLabel>Delete</UiLabel></strong> {key.map(({ column, value }) => `${column} = ${value}`).join(', ')}
       </li>)}
     </ul>
   );

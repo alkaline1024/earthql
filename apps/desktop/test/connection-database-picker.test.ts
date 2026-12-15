@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   ipcMain: { handle: (name: string, handler: (...args: unknown[]) => Promise<unknown>) => mocks.handlers.set(name, handler) },
-  BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [] }, dialog: { showMessageBox: mocks.showMessageBox }, app: {},
+  BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [] }, dialog: { showMessageBox: mocks.showMessageBox },
+  app: { getPath: () => '/tmp/earthql-test', getAppPath: () => '/tmp/earthql-test', once: vi.fn() },
 }));
 vi.mock('../src/main/keychain', () => ({
   getSecrets: mocks.getSecrets, deleteAllSecrets: vi.fn(), deleteSecret: mocks.deleteSecret, setSecret: mocks.setSecret,

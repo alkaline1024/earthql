@@ -1,8 +1,10 @@
+import { RichAppMessage, UiLabel } from './LocalizedText';
+import { SQL_EDITOR_DIALECTS } from '../sql-dialects';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { MSSQL, MySQL, PostgreSQL, SQLDialect, StandardSQL, sql, type SQLNamespace } from '@codemirror/lang-sql';
+import { sql, type SQLNamespace } from '@codemirror/lang-sql';
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext } from '@codemirror/autocomplete';
 import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
@@ -12,6 +14,7 @@ import { completeQueryColumns } from '../sql-column-completion';
 import { sqlTableAt, tableLinks } from '../sql-table-link';
 import { useApp } from '../store';
 import { Kbd, Keys, shortcutLabel } from './Shortcut';
+import { aiSqlEditTransaction } from '../local-ai-sql-diff';
 
 const tableLinkTipKey = 'earthql.sql-table-link-tip-seen';
 let tableLinkTipShown = false;
@@ -27,16 +30,6 @@ function claimTableLinkTip(): boolean {
   }
   return true;
 }
-
-const SparkSQL = SQLDialect.define({
-  ...((StandardSQL as any).spec ?? {}),
-  identifierQuotes: '`',
-  keywords:
-    'select from where group by having order limit offset join inner left right full outer cross on using as and or not in is null like ilike rlike between case when then else end with union all distinct insert into values update set delete merge create table view schema catalog database replace if exists drop alter add column columns describe show tables schemas catalogs use comment tblproperties partitioned location using delta cluster qualify pivot unpivot lateral explode true false',
-  types: 'string int bigint smallint tinyint double float decimal boolean date timestamp timestamp_ntz binary array map struct void interval',
-});
-
-const DIALECTS: Record<DriverId, SQLDialect> = { postgres: PostgreSQL, mysql: MySQL, mssql: MSSQL, databricks: SparkSQL };
 
 const highlight = HighlightStyle.define([
   { tag: t.keyword, color: 'var(--cm-keyword, #8a3ffc)', fontWeight: '600' },
@@ -70,6 +63,7 @@ export interface SqlEditorHandle {
   setText(text: string): void;
   /** Replaces just `[from, to)` — a single undoable step, unlike setText. */
   replaceRange(from: number, to: number, text: string): void;
+  replaceAllIsolated(text: string): void;
   focus(): void;
 }
 
@@ -130,7 +124,7 @@ export function SqlEditor({
           hint.textContent = `Write SQL here. ${run ? `${run} runs` : 'Run executes'} the selection, or the current statement when nothing is selected.`;
           return hint;
         }),
-        langConf.current.of(sql({ dialect: DIALECTS[driver], upperCaseKeywords: true })),
+        langConf.current.of(sql({ dialect: SQL_EDITOR_DIALECTS[driver], upperCaseKeywords: true })),
         Prec.highest(keymap.of([{ key: 'Tab', run: acceptCompletion }])),
         Prec.high(keymap.of([indentWithTab])),
         keymap.of([...closeBracketsKeymap, ...defaultKeymap.filter((k) => k.key !== 'Mod-Enter'), ...searchKeymap, ...historyKeymap, ...completionKeymap]),
@@ -162,6 +156,7 @@ export function SqlEditor({
       },
       setText: (text) => v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } }),
       replaceRange: (from, to, text) => v.dispatch({ changes: { from, to, insert: text } }),
+      replaceAllIsolated: (text) => v.dispatch(aiSqlEditTransaction(v.state, text)),
       focus: () => v.focus(),
     };
     return () => {
@@ -176,8 +171,8 @@ export function SqlEditor({
     view.current?.dispatch({
       effects: langConf.current.reconfigure(
         [
-          sql({ dialect: DIALECTS[driver], upperCaseKeywords: true, schema: toNamespace(schema), defaultSchema: schema?.defaultNamespace }),
-          DIALECTS[driver].language.data.of({
+          sql({ dialect: SQL_EDITOR_DIALECTS[driver], upperCaseKeywords: true, schema: toNamespace(schema), defaultSchema: schema?.defaultNamespace }),
+          SQL_EDITOR_DIALECTS[driver].language.data.of({
             autocomplete: (completion: CompletionContext) => {
               const current = columnContext.current;
               return current ? completeQueryColumns(completion, { driver, context: current, schema, loadColumns: loadTableColumns }) : null;
@@ -274,45 +269,45 @@ export function SqlEditor({
       />
       {showTableLinkTip && <div className="sql-table-link-tip">
         <div className="sql-table-link-instructions" role="status">
-          <span>Hold <Keys keys="⌘" /> and click a table name to open it in a new tab.</span>
+          <RichAppMessage id="sqlEditor.openTableLink" values={{ key: <Keys keys="⌘" /> }} />
           <code>SELECT * FROM <span className="sql-table-link-example">table_name</span></code>
         </div>
         <button type="button" className="btn small" onClick={() => {
           setShowTableLinkTip(false);
           view.current?.focus();
-        }}>Got it</button>
+        }}><UiLabel>Got it</UiLabel></button>
       </div>}
       {menu && (
         <div className="tab-context-menu" ref={menuRef} role="menu" aria-label="SQL Query actions" onKeyDown={onMenuKey}>
           <button type="button" role="menuitem" disabled={!hasSelection} onClick={() => invoke(copySelection)}>
-            <span>Copy</span><Kbd id="sys-copy" />
+            <span><UiLabel>Copy</UiLabel></span><Kbd id="sys-copy" />
           </button>
           <button type="button" role="menuitem" onClick={() => invoke(() => void pasteAtCursor())}>
-            <span>Paste</span><Kbd id="sys-paste" />
+            <span><UiLabel>Paste</UiLabel></span><Kbd id="sys-paste" />
           </button>
           {editorActions && (
             <>
               <div className="conn-menu-separator" role="separator" />
               <button type="button" role="menuitem" onClick={() => invoke(editorActions.onBeautify)}>
-                <span>Beautify</span><Kbd id="beautify" />
+                <span><UiLabel>Beautify</UiLabel></span><Kbd id="beautify" />
               </button>
               <button type="button" role="menuitem" onClick={() => invoke(editorActions.onUglify)}>
-                <span>Uglify</span><Kbd id="uglify" />
+                <span><UiLabel>Uglify</UiLabel></span><Kbd id="uglify" />
               </button>
               <div className="conn-menu-separator" role="separator" />
-              <button type="button" role="menuitem" onClick={() => invoke(editorActions.onSave)}>Add to Queries</button>
+              <button type="button" role="menuitem" onClick={() => invoke(editorActions.onSave)}><UiLabel>Add to Queries</UiLabel></button>
               <div className="conn-menu-separator" role="separator" />
               <button type="button" role="menuitem" onClick={() => invoke(() => editorActions.onSplit('left'))}>
-                <span>Split Left</span><Kbd id="split-left" />
+                <span><UiLabel>Split Left</UiLabel></span><Kbd id="split-left" />
               </button>
               <button type="button" role="menuitem" onClick={() => invoke(() => editorActions.onSplit('right'))}>
-                <span>Split Right</span><Kbd id="split-right" />
+                <span><UiLabel>Split Right</UiLabel></span><Kbd id="split-right" />
               </button>
               <button type="button" role="menuitem" onClick={() => invoke(() => editorActions.onSplit('up'))}>
-                <span>Split Up</span><Kbd id="split-up" />
+                <span><UiLabel>Split Up</UiLabel></span><Kbd id="split-up" />
               </button>
               <button type="button" role="menuitem" onClick={() => invoke(() => editorActions.onSplit('down'))}>
-                <span>Split Down</span><Kbd id="split-down" />
+                <span><UiLabel>Split Down</UiLabel></span><Kbd id="split-down" />
               </button>
             </>
           )}

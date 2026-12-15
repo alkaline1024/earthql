@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   PullBuffer,
   checkRawCondition,
@@ -200,6 +200,37 @@ describe('dialect quoting and browse', () => {
   it('rejects unknown columns when structure is known', () => {
     const b = postgresDialect.buildBrowse({ ...req, filters: [{ column: 'nope', op: '=', value: '1' }] }, [{ name: 'id', type: 'int' }]);
     expect(b.errors.length).toBeGreaterThan(0);
+  });
+  it.each([
+    ['postgres', postgresDialect, '"id" DESC, "name" ASC'],
+    ['mysql', mysqlDialect, '`id` DESC, `name` ASC'],
+    ['mssql', mssqlDialect, '[id] DESC, [name] ASC'],
+    ['databricks', databricksDialect, '`id` DESC, `name` ASC'],
+  ])('builds and validates multi-column sort for %s', (_driver, dialect, order) => {
+    const request = { ...req, sort: { ...req.sort, then: [{ column: 'name', dir: 'asc' as const }] } };
+    const columns = ['id', 'name', 'note'].map((name) => ({ name, type: 'text' }));
+    const result = dialect.buildBrowse(request, columns);
+    expect(result.errors).toEqual([]);
+    expect(result.sql).toContain(`ORDER BY ${order}`);
+    expect(dialect.buildBrowseAll(request, columns).sql).toContain(`ORDER BY ${order}`);
+    expect(dialect.buildBrowse({ ...request, sort: { ...req.sort, then: [{ column: 'missing', dir: 'asc' }] } }, columns).errors)
+      .toContain('Unknown sort column: missing');
+  });
+  it.each([
+    ['postgres', postgresDialect], ['mysql', mysqlDialect], ['mssql', mssqlDialect], ['databricks', databricksDialect],
+  ])('propagates multi-sort permission errors and rejects unknown columns for %s', async (_driver, dialect) => {
+    const failure = new Error('Permission denied');
+    const close = vi.fn().mockResolvedValue(undefined);
+    const openCursor = vi.fn(() => ({ fetch: vi.fn().mockRejectedValue(failure), close }));
+    const conn = { dialect, openCursor } as unknown as DriverConnection;
+    const sort = { column: 'id', dir: 'asc' as const, then: [{ column: 'name', dir: 'desc' as const }] };
+    const columns = ['id', 'name', 'note'].map((name) => ({ name, type: 'text' }));
+    await expect(runBrowse(conn, { ...req, sort }, columns)).rejects.toBe(failure);
+    expect(close).toHaveBeenCalledOnce();
+    openCursor.mockClear();
+    await expect(runBrowse(conn, { ...req, sort: { ...sort, then: [{ column: 'missing', dir: 'asc' }] } }, columns))
+      .rejects.toMatchObject({ category: 'config' });
+    expect(openCursor).not.toHaveBeenCalled();
   });
 });
 

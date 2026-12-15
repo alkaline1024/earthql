@@ -1,3 +1,4 @@
+import { UiLabel, AppMessage } from './LocalizedText';
 import { Component, type ReactNode } from 'react';
 import { useApp } from '../store';
 
@@ -21,9 +22,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode; label?: stri
       <div className="state" role="alert">
         <h3>Something went wrong{this.props.label ? ` in ${this.props.label}` : ''}</h3>
         <pre className="sql" style={{ maxWidth: 720, textAlign: 'left' }}>{String(this.state.error.stack ?? this.state.error)}</pre>
-        <p>Your tabs and unsaved edits are kept when you return Home.</p>
+        <p><AppMessage id="errorBoundary.yourTabsAndUnsavedEditsAreKeptWhen" /></p>
         <div className="row">
-          <button className="btn primary" onClick={this.backToHome}>Back to Home</button>
+          <button className="btn primary" onClick={this.backToHome}><UiLabel>Back to Home</UiLabel></button>
           <button className="btn" onClick={() => this.setState({ error: null })}>Try again</button>
         </div>
       </div>

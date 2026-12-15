@@ -1,3 +1,4 @@
+import { AppMessage, RichAppMessage, UiLabel } from './LocalizedText';
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Modal } from "./common";
@@ -59,7 +60,7 @@ export function KeychainUpdateDialog({
       footer={
         <>
           <button className="btn" autoFocus disabled={busy} onClick={dismiss}>
-            {canConfirm ? "When I connect" : "Close"}
+            <UiLabel>{canConfirm ? "When I connect" : "Close"}</UiLabel>
           </button>
           {canConfirm && <button
             className="btn primary"
@@ -67,25 +68,24 @@ export function KeychainUpdateDialog({
             onClick={() => void authorizeAll()}
           >
             {busy
-              ? `Checking ${progress} of ${count}…`
-              : `Confirm all (${count})`}
+              ? <UiLabel>{`Checking ${progress} of ${count}…`}</UiLabel>
+              : <UiLabel>{`Confirm all (${count})`}</UiLabel>}
           </button>}
         </>
       }
     >
-      {unavailable ? <p>Keychain access is available on macOS.</p> :
-        !count ? <p>There are no saved connections to check.</p> :
-        manual ? <p>Check Keychain access for your saved connections. macOS may ask you to authorize EarthQL.</p> :
+      {unavailable ? <p><AppMessage id="keychainUpdateDialog.keychainAccessIsAvailableOnMacos" /></p> :
+        !count ? <p><AppMessage id="keychainUpdateDialog.thereAreNoSavedConnectionsToCheck" /></p> :
+        manual ? <p><AppMessage id="keychainUpdateDialog.checkKeychainAccessForYourSavedConnectionsMacos" /></p> :
         <>
           <p>
-            EarthQL uses <b>Ad-Hoc Signing</b>, so each update gets a new signature.
-            macOS may ask you to <b>authorize Keychain access again</b>.
+            <RichAppMessage id="keychainUpdateDialog.signingHelp" values={{ signing: <b>Ad-Hoc Signing</b>, authorize: <b><AppMessage id="keychainUpdateDialog.authorizeAgain" /></b> }} />
           </p>
-          <p>Confirm now, or when you connect.</p>
+          <p><AppMessage id="keychainUpdateDialog.confirmNowOrWhenYouConnect" /></p>
         </>}
       {failed > 0 && (
         <p role="status">
-          {failed} still need approval. Try again when connecting.
+          <UiLabel>{`${failed} still need approval. Try again when connecting.`}</UiLabel>
         </p>
       )}
     </Modal>

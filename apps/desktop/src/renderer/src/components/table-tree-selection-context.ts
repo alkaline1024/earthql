@@ -13,6 +13,7 @@ export interface SelectionContext {
   finishReveal(node: TreeNode | null, element?: HTMLElement, error?: string): void;
   action(action: TableAction, nodes: TreeNode[]): void;
   export(nodes: TreeNode[]): void;
+  copyToConnection(nodes: TreeNode[]): void;
   groups: TableGroup[];
   editGroup(group: TableGroup | null, nodes?: TreeNode[]): void;
   assignGroup(nodes: TreeNode[], target: string | null): void;

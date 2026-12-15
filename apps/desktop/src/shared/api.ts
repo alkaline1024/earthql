@@ -1,3 +1,4 @@
+import type { LocalAiModelId, LocalAiRequest, LocalAiStatus } from './local-ai';
 import type { BackupCategory, BackupPreview, BackupSettings } from './app-backup';
 // IPC contract between the renderer (UI) and the main process.
 // Secrets only travel renderer -> main (when the user types them); main never sends them back.
@@ -65,6 +66,14 @@ export interface ConnectionExportResult {
 export interface ConnectionScope {
   kind: 'database' | 'catalog';
   name: string;
+}
+
+export interface TableCopyRequest {
+  sourceId: string;
+  sourceDatabase: string;
+  targetId: string;
+  targetDatabase: string;
+  tables: string[];
 }
 
 export interface OpenConnection {
@@ -186,6 +195,15 @@ export interface UpdateStatus { available: boolean; busy: boolean; downloadPerce
 
 
 export interface EarthQLApi {
+  localAi: {
+    status(): Promise<LocalAiStatus>;
+    selectModel(modelId: LocalAiModelId): Promise<LocalAiStatus>;
+    deleteModel(modelId: LocalAiModelId): Promise<LocalAiStatus>;
+    download(modelId: LocalAiModelId): Promise<void>;
+    cancelDownload(modelId: LocalAiModelId): Promise<void>;
+    ask(id: string, modelId: LocalAiModelId, request: LocalAiRequest): Promise<string | null>;
+    cancel(id: string): Promise<void>;
+  };
   saveDiagramPng(data: Uint8Array): Promise<SaveSqlFileResult>;
   openDiagramPng(path: string): Promise<void>;
   openDiagramWindow(state: import('./diagram-window').DiagramWindowState): Promise<void>;
@@ -204,6 +222,7 @@ export interface EarthQLApi {
     install(): Promise<void>;
     onStatus(cb: (status: UpdateStatus) => void): () => void;
   };
+  applyAppLanguage(language: 'en' | 'th'): Promise<void>;
   keybindings: {
     /**
      * Rebuilds the native menu with these shortcut overrides. `suspended` strips every accelerator
@@ -285,6 +304,10 @@ export interface EarthQLApi {
   tableActions: {
     saveStructure(profileId: string, object: ObjectPath, edits: import('./table-actions').StructureEdit[]): Promise<void>;
     run(profileId: string, request: import('./table-actions').TableActionRequest): Promise<WriteResult>;
+  };
+  tableCopy: {
+    check(request: TableCopyRequest): Promise<void>;
+    run(request: TableCopyRequest): Promise<number>;
   };
   tableFiles: {
     export(exportId: string, profileId: string, items: TableExportItem[], options: TableExportOptions): Promise<ExportResult>;

@@ -1,3 +1,5 @@
+import { useAppMessage } from '../app-language';
+import { UiLabel } from './LocalizedText';
 import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useApp } from '../store';
@@ -16,6 +18,7 @@ const formLabels = {
 };
 
 export function WorkspacesMenu() {
+  const text = useAppMessage();
   const { workspaceLibrary, workspaceId, workspaceStarted, workspaceBusy, workspaceUnavailable, profiles, connectErrors, connecting,
     openWorkspace, newWorkspace, saveWorkspaceAs, renameWorkspace, duplicateWorkspace, deleteWorkspace, connect } = useApp();
   const { open, setOpen, root } = useAnchoredMenu();
@@ -130,11 +133,11 @@ export function WorkspacesMenu() {
     }}>
     <button className="btn small ghost workspace-launcher" type="button" ref={trigger}
       aria-haspopup="menu" aria-expanded={shown} aria-controls={shown ? 'workspaces-popup' : undefined}
-      title={currentName ?? 'Workspaces'}
+      title={defaultIsCurrent ? text('workspacesMenu.defaultWorkspace') : currentName ?? text('workspacesMenu.workspaces')}
       onClick={() => { setForm(null); setActions(null); setOpen(!open); }}>
       <ContextMenuIcon name="groups" />
-      <span>Workspaces</span>
-      {currentName && <span className="workspace-current-name">{defaultIsCurrent ? 'Default' : currentName}</span>}
+      <span><UiLabel>Workspaces</UiLabel></span>
+      {currentName && <span className="workspace-current-name"><UiLabel>{defaultIsCurrent ? 'Default' : currentName}</UiLabel></span>}
     </button>
     {shown && (form ? (
       <form id="workspaces-popup" className="workspace-name-popup" role={form.kind === 'delete' ? 'alertdialog' : 'dialog'}
@@ -149,7 +152,7 @@ export function WorkspacesMenu() {
           </label>
         )}
         <div className="row workspace-name-actions">
-          <button className="btn small" type="button" autoFocus={form.kind === 'delete'} onClick={() => setForm(null)}>Cancel</button>
+          <button className="btn small" type="button" autoFocus={form.kind === 'delete'} onClick={() => setForm(null)}><UiLabel>Cancel</UiLabel></button>
           <button className={`btn small ${form.kind === 'delete' ? 'danger' : 'primary'}`} type="submit"
             disabled={form.kind !== 'delete' && !name.trim()}>{formLabels[form.kind].submit}</button>
         </div>
@@ -159,7 +162,7 @@ export function WorkspacesMenu() {
         onKeyDown={moveFocus} onScroll={() => setActions(null)}>
         <ContextMenuItem icon="create" label="New Workspace" onClick={() => beginForm({ kind: 'new' })} />
         <ContextMenuItem icon="file" label="Save Workspace As…" onClick={() => beginForm({ kind: 'save' })} />
-        {last && <button type="button" role="menuitem" title={lastName} onClick={() => {
+        {last && <button type="button" role="menuitem" title={last?.id === null ? text('workspacesMenu.defaultWorkspace') : lastName} onClick={() => {
           close();
           void openWorkspace(last);
         }}>
@@ -175,7 +178,7 @@ export function WorkspacesMenu() {
           </button>
         </div>
         {saved.length > 0 && <div className="workspace-menu-group" role="group" aria-label="Saved workspaces">
-          <div className="workspace-menu-heading muted small" aria-hidden="true">Saved workspaces</div>
+          <div className="workspace-menu-heading muted small" aria-hidden="true"><UiLabel>Saved workspaces</UiLabel></div>
           {saved.map((workspace) => {
             const { id, name, session } = workspace;
             const showActions = actions?.workspace.id === id;
@@ -205,7 +208,7 @@ export function WorkspacesMenu() {
           })}
         </div>}
         {workspaceUnavailable.length > 0 && <div className="workspace-menu-group" role="group" aria-label="Unavailable connections">
-          <div className="workspace-menu-heading muted small" aria-hidden="true">Unavailable connections</div>
+          <div className="workspace-menu-heading muted small" aria-hidden="true"><UiLabel>Unavailable connections</UiLabel></div>
           {workspaceUnavailable.map(({ sessionId, profileId, scope }) => {
             const profileName = profiles.find(({ profile }) => profile.id === profileId)?.profile.name ?? 'Unavailable profile';
             const connectionName = scope ? `${profileName} · ${scope.name}` : profileName;
@@ -218,7 +221,7 @@ export function WorkspacesMenu() {
                 <span>{connectionName}</span>
                 {connectErrors[sessionId] && <small className="muted">{connectErrors[sessionId]?.message}</small>}
               </span>
-              <small className="muted">{busy ? 'Connecting…' : 'Retry'}</small>
+              <small className="muted"><UiLabel>{busy ? 'Connecting…' : 'Retry'}</UiLabel></small>
             </button>;
           })}
         </div>}

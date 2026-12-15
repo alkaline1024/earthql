@@ -1,3 +1,5 @@
+import { APP_FONT_KEY, DEFAULT_APP_FONT, applyAppFont, readAppFont, type AppFont } from './appearance-font';
+import type { AppMessageReference } from '../../shared/ui-labels';
 import { THEME_OPTIONS } from './themes';
 import { create } from 'zustand';
 import type { ColumnDefault, ErrorInfo, ExecContext, Filter, GridRowDelete, GridRowUpdate, InsertCell, ObjectKind, ObjectPath, Sort, TreeNode } from '@earthql/core';
@@ -39,7 +41,7 @@ export interface CreateTabDraft {
 
 export type Tab = { customTitle?: string; refreshVersion?: number; preview?: boolean } & (
   | { id: string; kind: 'table'; profileId: string; object: ObjectPath; objectKind: ObjectKind; initialView?: 'data' | 'structure'; initialFilters?: Filter[]; browse?: { filters: Filter[]; sort?: Sort } }
-  | { id: string; kind: 'sql'; profileId: string; title: string; initialSql: string; context: ExecContext; rowLimit?: number }
+  | { id: string; kind: 'sql'; profileId: string; title: string; initialSql: string; context: ExecContext; rowLimit?: number; aiOpen?: boolean }
   | { id: string; kind: 'create'; profileId: string; container: Partial<ObjectPath>; draft?: CreateTabDraft }
 );
 
@@ -69,7 +71,7 @@ export type NotificationCategory = 'Update' | 'Import' | 'Export';
 export interface AppNotification {
   id: string;
   category: NotificationCategory;
-  text: string;
+  text: string | AppMessageReference;
   timestamp: number;
   read: boolean;
   status?: 'running' | 'stopping' | 'done';
@@ -80,7 +82,7 @@ export interface AppNotification {
 export interface Toast {
   id: string;
   kind: 'ok' | 'error' | 'info';
-  text: string;
+  text: string | AppMessageReference;
 }
 
 export interface GridDraft {
@@ -112,7 +114,10 @@ interface AppState {
   flushWorkspace(): void;
   setWorkspaceStartup(startup: WorkspaceStartup, startupId?: string): void;
   setWorkspaceOperation(id: string, running: boolean): void;
-  setSqlDraft(id: string, changes: { initialSql?: string; context?: ExecContext; rowLimit?: number }): void;
+  setSqlDraft(id: string, changes: { initialSql?: string; context?: ExecContext; rowLimit?: number; aiOpen?: boolean }): void;
+  aiSidebarOpen: boolean;
+  setAiSidebarOpen(open: boolean): void;
+  toggleAiSidebar(): void;
   moveSqlTab(id: string, profileId: string): void;
   draggedTabId: string | null;
   draggedTabWidth: number;
@@ -165,7 +170,7 @@ interface AppState {
   saveTableFavorites(entries: FavoriteEntry[]): boolean;
   toasts: Toast[];
   notifications: AppNotification[];
-  addNotification(category: NotificationCategory, text: string): void;
+  addNotification(category: NotificationCategory, text: string | AppMessageReference): void;
   updateNotification(id: string, changes: Partial<AppNotification>): void;
   markNotificationsRead(): void;
   sqlCounter: number;
@@ -192,6 +197,8 @@ interface AppState {
   /** Visual style, independent of the color theme (persisted). */
   uiStyle: UiStyle;
   setUiStyle(style: UiStyle): void;
+  appFont: AppFont;
+  setAppFont(font: AppFont): void;
   /** Shortcuts the user changed from the defaults in shared/keybindings (persisted). null = unbound. */
   keybindings: KeybindingOverrides;
   /** Pass null to unbind; pass undefined-equivalent via resetKeybinding to restore the default. */
@@ -236,10 +243,10 @@ interface AppState {
   toggleTabGroupCollapsed(id: string): void;
   removeTabGroup(id: string): void;
   setGridDraft(id: string, draft: GridDraft | undefined): void;
-  newSqlTab(profileId: string, sql?: string, context?: ExecContext, title?: string): string;
+  newSqlTab(profileId: string, sql?: string, context?: ExecContext, options?: string | { title?: string; openAi?: boolean }): string;
   refreshTree(profileId: string, container: Partial<ObjectPath>): void;
   dismissToast(id: string): void;
-  toast(kind: Toast['kind'], text: string, category?: NotificationCategory): void;
+  toast(kind: Toast['kind'], text: string | AppMessageReference, category?: NotificationCategory): void;
 }
 
 export const containerKey = (profileId: string, p: Partial<ObjectPath>) =>
@@ -614,15 +621,22 @@ function loadFavoritesHeight() {
   } catch { return 210; }
 }
 
+function loadAppFont() {
+  try { return readAppFont(localStorage.getItem(APP_FONT_KEY)); }
+  catch { return DEFAULT_APP_FONT; }
+}
+
 export async function reloadBackupSettings() {
   const theme = loadTheme();
   const autoThemes = loadAutoThemes();
   const uiStyle = loadUiStyle();
+  const appFont = loadAppFont();
   const keybindings = loadKeybindings();
   applyTheme(theme, autoThemes);
   applyUiStyle(uiStyle);
+  applyAppFont(appFont);
   useApp.setState((state) => ({
-    theme, autoThemes, uiStyle, keybindings,
+    theme, autoThemes, uiStyle, appFont, keybindings,
     sidebarWidth: loadSidebarWidth(),
     favoritesHeight: loadFavoritesHeight(),
     bookmarksExpanded: loadBookmarksExpanded(),
@@ -646,6 +660,8 @@ const initialAutoThemes = loadAutoThemes();
 applyTheme(initialTheme, initialAutoThemes);
 const initialUiStyle = loadUiStyle();
 applyUiStyle(initialUiStyle);
+const initialAppFont = loadAppFont();
+applyAppFont(initialAppFont);
 
 const connectionAttempts = new Map<string, { stopping: boolean }>();
 
@@ -813,6 +829,14 @@ export const useApp = create<AppState>((set, get) => ({
     if (running) workspaceOperations[id] = true;
     else delete workspaceOperations[id];
     set({ workspaceOperations });
+  },
+  aiSidebarOpen: false,
+  setAiSidebarOpen(open) { set({ aiSidebarOpen: open }); },
+  toggleAiSidebar() {
+    set((state) => ({
+      aiSidebarOpen: state.screen !== 'workspace' || !state.aiSidebarOpen,
+      screen: 'workspace',
+    }));
   },
   setSqlDraft(id, changes) {
     const { tabs } = get();
@@ -1124,6 +1148,16 @@ export const useApp = create<AppState>((set, get) => ({
     }
     applyTheme(theme, get().autoThemes);
     set({ theme });
+  },
+  appFont: initialAppFont,
+  setAppFont(appFont) {
+    try {
+      localStorage.setItem(APP_FONT_KEY, JSON.stringify(appFont));
+    } catch {
+      get().toast('error', { id: 'settings.font.saveError' });
+    }
+    applyAppFont(appFont);
+    set({ appFont });
   },
   uiStyle: initialUiStyle,
   setUiStyle(style) {
@@ -1471,14 +1505,15 @@ export const useApp = create<AppState>((set, get) => ({
     });
   },
 
-  newSqlTab(profileId, sql = '', context, title) {
+  newSqlTab(profileId, sql = '', context, options) {
     const n = get().sqlCounter + 1;
     set({ sqlCounter: n });
     const conn = get().connections[profileId];
     return get().openTab({
       kind: 'sql',
       profileId,
-      title: title ?? `Query ${n}`,
+      title: (typeof options === 'string' ? options : options?.title) ?? `Query ${n}`,
+      aiOpen: typeof options === 'object' ? options.openAi : undefined,
       initialSql: sql,
       rowLimit: get().defaultRowLimit,
       context: context ?? conn?.defaultContext ?? {},

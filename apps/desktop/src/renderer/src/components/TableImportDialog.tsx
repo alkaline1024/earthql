@@ -1,13 +1,16 @@
+import { UiLabel } from './LocalizedText';
 import { trackTransfer } from '../background-transfer';
 import { useEffect, useRef, useState } from 'react';
 import { ctxForObject, describePath, type ErrorInfo, type ObjectPath } from '@earthql/core';
 import { TABLE_IMPORT_LIMIT_MIB, type ExportProgress, type TableImportFormat, type TableImportPreview, type TableImportResult } from '../../../shared/api';
 import { api, errorInfo } from '../api';
+import { useAppMessage } from '../app-language';
 import { useApp } from '../store';
 import { objectHasUnsavedChanges } from '../unsaved-changes';
 import { ErrorView, Modal, Spinner } from './common';
 
 export function TableImportDialog({ profileId, object, format, onClose }: { profileId: string; object: ObjectPath; format: TableImportFormat; onClose: () => void }) {
+  const text = useAppMessage();
   const backgroundToken = useRef<string | null>(null);
   const inFlight = useRef<Promise<TableImportResult> | null>(null);
   const [preview, setPreview] = useState<TableImportPreview | null>(null);
@@ -96,21 +99,21 @@ export function TableImportDialog({ profileId, object, format, onClose }: { prof
   const invalidMapping = !mapped.length || new Set(mapped).size !== mapped.length;
   return <Modal title={`Import ${format === 'sql' ? 'SQL dump' : format.toUpperCase()}`} onClose={() => { if (!busy && !reading) onClose(); }} footer={<>
     {busy ? <>
-      <button className="btn" disabled={stopping} onClick={() => void stop()}>{stopping ? 'Stopping…' : 'Stop import'}</button>
+      <button className="btn" disabled={stopping} onClick={() => void stop()}><UiLabel>{stopping ? 'Stopping…' : 'Stop import'}</UiLabel></button>
       <span className="spacer" />
-      <button className="btn" disabled={stopping} onClick={toBackground}>Run in Background</button>
+      <button className="btn" disabled={stopping} onClick={toBackground}><UiLabel>Run in Background</UiLabel></button>
     </> : <>
       <span className="spacer" />
-      <button className="btn" disabled={reading} onClick={onClose}>{result ? 'Close' : 'Cancel'}</button>
-      {preview && !result && <button className="btn primary" disabled={reading || unsaved || unverified || (format !== 'sql' && invalidMapping)} onClick={() => void run()}>Import {format === 'sql' ? `${preview.statements} statements` : `${preview.rows.toLocaleString()} rows`}</button>}
+      <button className="btn" disabled={reading} onClick={onClose}><UiLabel>{result ? 'Close' : 'Cancel'}</UiLabel></button>
+      {preview && !result && <button className="btn primary" disabled={reading || unsaved || unverified || (format !== 'sql' && invalidMapping)} onClick={() => void run()}><UiLabel>Import</UiLabel> {format === 'sql' ? `${preview.statements} statements` : `${preview.rows.toLocaleString()} rows`}</button>}
     </>}
   </>}>
     <div className="col table-import-content">
-      <div><span className="muted">{format === 'sql' ? 'Execution context' : 'Target'}</span> <b>{format === 'sql' ? [connectionName, describePath(context) || name].filter(Boolean).join(' · ') : describePath(object)}</b></div>
-      {format === 'csv' && !preview && <div className="row"><label>Delimiter <select className="select" disabled={reading} value={delimiter} onChange={(event) => setDelimiter(event.target.value)}><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option><option value={'\t'}>Tab</option><option value="|">Pipe (|)</option></select></label><label className="check"><input type="checkbox" checked={headers} disabled={reading} onChange={(event) => setHeaders(event.target.checked)} />First row contains field names</label></div>}
-      <div className="row"><button className="btn" disabled={busy || reading} onClick={() => void chooseFile()}>{reading ? <Spinner /> : null}{preview ? 'Choose another file…' : 'Choose file…'}</button><span className="muted">{preview?.fileName ?? (format === 'sql' ? 'UTF-8 · SQL or GZIP · Streaming import' : `UTF-8 · Up to ${TABLE_IMPORT_LIMIT_MIB[format]} MiB per file`)}</span></div>
-      {unverified && <div className="banner" role="alert">The import engine could not verify this destination. Restart EarthQL with the updated build and choose the file again.</div>}
-      {unsaved && <div className="banner">Save or discard this table’s unsaved cell changes before importing.</div>}
+      <div><span className="muted"><UiLabel>{format === 'sql' ? 'Execution context' : 'Target'}</UiLabel></span> <b>{format === 'sql' ? [connectionName, describePath(context) || name].filter(Boolean).join(' · ') : describePath(object)}</b></div>
+      {format === 'csv' && !preview && <div className="row"><label><UiLabel>Delimiter</UiLabel> <select className="select" disabled={reading} value={delimiter} onChange={(event) => setDelimiter(event.target.value)}><option value=","><UiLabel>Comma (,)</UiLabel></option><option value=";"><UiLabel>Semicolon (;)</UiLabel></option><option value={'\t'}><UiLabel>Tab</UiLabel></option><option value="|"><UiLabel>Pipe (|)</UiLabel></option></select></label><label className="check"><input type="checkbox" checked={headers} disabled={reading} onChange={(event) => setHeaders(event.target.checked)} /><UiLabel>First row contains field names</UiLabel></label></div>}
+      <div className="row"><button className="btn" disabled={busy || reading} onClick={() => void chooseFile()}>{reading ? <Spinner /> : null}<UiLabel>{preview ? 'Choose another file…' : 'Choose file…'}</UiLabel></button><span className="muted">{preview?.fileName ?? <UiLabel>{format === 'sql' ? 'UTF-8 · SQL or GZIP · Streaming import' : `UTF-8 · Up to ${TABLE_IMPORT_LIMIT_MIB[format]} MiB per file`}</UiLabel>}</span></div>
+      {unverified && <div className="banner" role="alert">{text('tableImportDialog.theImportEngineCouldNotVerifyThisDestination')}</div>}
+      {unsaved && <div className="banner">{text('tableImportDialog.saveOrDiscardThisTableSUnsavedCell')}</div>}
       {busy && progress && <div className="export-progress" role="status">
         <div className="export-progress-row"><Spinner /><span>{format === 'sql'
           ? `${(progress.statements ?? 0).toLocaleString()} / ${(progress.totalStatements ?? preview?.statements ?? 0).toLocaleString()} statements · ${progress.rows.toLocaleString()} rows`
@@ -120,16 +123,40 @@ export function TableImportDialog({ profileId, object, format, onClose }: { prof
       </div>}
       {preview && !busy && !result && format !== 'sql' && <>
         <b>Map fields · {preview.rows.toLocaleString()} rows</b>
-        <div className="table-import-mapping"><table className="list"><thead><tr><th>Source field</th><th>Target column</th></tr></thead><tbody>{preview.columns.map((column) => <tr key={column}><td>{column}</td><td><select className="select" aria-label={`Map ${column}`} disabled={busy || !!result} value={mapping[column] ?? ''} onChange={(event) => setMapping((current) => ({ ...current, [column]: event.target.value }))}><option value="">Skip field</option>{preview.targetColumns.filter((target) => !target.generated).map((target) => <option key={target.name} value={target.name}>{target.name} ({target.type})</option>)}</select></td></tr>)}</tbody></table></div>
-        <label className="check"><input type="checkbox" checked={emptyAsNull} disabled={busy || !!result} onChange={(event) => setEmptyAsNull(event.target.checked)} />Treat empty strings as NULL</label>
-        {new Set(mapped).size !== mapped.length && <div style={{ color: 'var(--danger)' }}>Each target column can only be mapped once.</div>}
-        <span className="muted small">Unmapped target columns use database defaults. {preview.atomic ? 'All batches are committed together. Errors or cancellation before commit roll back the import.' : 'Completed batches remain if a later batch fails or the import is stopped.'}</span>
+        <div className="table-import-mapping"><table className="list"><thead><tr><th><UiLabel>Source field</UiLabel></th><th><UiLabel>Target column</UiLabel></th></tr></thead><tbody>{preview.columns.map((column) => <tr key={column}><td>{column}</td><td><select className="select" aria-label={`Map ${column}`} disabled={busy || !!result} value={mapping[column] ?? ''} onChange={(event) => setMapping((current) => ({ ...current, [column]: event.target.value }))}><option value=""><UiLabel>Skip field</UiLabel></option>{preview.targetColumns.filter((target) => !target.generated).map((target) => <option key={target.name} value={target.name}>{target.name} ({target.type})</option>)}</select></td></tr>)}</tbody></table></div>
+        <label className="check"><input type="checkbox" checked={emptyAsNull} disabled={busy || !!result} onChange={(event) => setEmptyAsNull(event.target.checked)} /><UiLabel>Treat empty strings as NULL</UiLabel></label>
+        {new Set(mapped).size !== mapped.length && <div style={{ color: 'var(--danger)' }}><UiLabel>Each target column can only be mapped once.</UiLabel></div>}
+        <span className="muted small">
+          {text('tableImportDialog.unmappedTargetColumnsUseDatabaseDefaults')}
+          {preview.atomic
+            ? text('tableImportDialog.allBatchesAreCommittedTogetherErrorsOrCancellation')
+            : text('tableImportDialog.completedBatchesRemainIfALaterBatchFails')}
+        </span>
         <b>Preview · first {preview.sample.length} rows</b>
         <div className="table-import-preview"><table className="list"><thead><tr>{preview.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{preview.sample.map((row, index) => <tr key={index}>{row.map((value, cell) => <td key={cell}>{value === null ? <span className="muted">NULL</span> : value}</td>)}</tr>)}</tbody></table></div>
       </>}
-      {preview && !busy && !result && format === 'sql' && <><div className="banner">{preview.mysqlSource && preview.mysqlSource !== object.database && <div>Database references will use <b>{object.database}</b> in place of <b>{preview.mysqlSource}</b>.</div>}{preview.statements} SQL statements will run against the tables named in the dump{preview.atomic ? '. The import commits after all statements succeed. Errors or cancellation before commit roll back the import.' : ' and can drop existing tables. Completed statements remain if a later statement fails.'}</div><pre className="table-import-sql">{preview.sqlPreview}</pre>{(preview.sqlPreview?.length ?? 0) >= 20000 && <span className="muted small">Showing the first 20,000 characters. The entire file will be executed.</span>}</>}
-      {result?.status === 'ok' && <div className="banner" role="status">Import completed · {result.rows.toLocaleString()} rows{result.statements !== undefined ? ` · ${result.statements.toLocaleString()} statements` : ''}</div>}
-      {result && result.status !== 'ok' && <div className="banner">{result.status === 'outcome_unknown' ? 'The last operation’s outcome is unknown. Check the database before importing again.' : result.status === 'cancelled' ? 'Import stopped.' : 'Import stopped at an error.'} {result.rows.toLocaleString()} rows were confirmed imported{result.statements !== undefined ? `; ${result.statements} statements completed` : ''}. Choose the file again to start a new import.</div>}
+      {preview && !busy && !result && format === 'sql' && <>
+        <div className="banner">
+          {preview.mysqlSource && preview.mysqlSource !== object.database && <div>{text('tableImportDialog.databaseReferencesWillUseInPlaceOf', { target: object.database ?? '', source: preview.mysqlSource })}</div>}
+          {text('tableImportDialog.sqlStatementsWillRunAgainstTheTablesNamed', { count: preview.statements ?? 0 })}
+          {preview.atomic
+            ? text('tableImportDialog.theImportCommitsAfterAllStatementsSucceedErrors')
+            : text('tableImportDialog.andCanDropExistingTablesCompletedStatementsRemain')}
+        </div>
+        <pre className="table-import-sql">{preview.sqlPreview}</pre>
+        {(preview.sqlPreview?.length ?? 0) >= 20000 && <span className="muted small">{text('tableImportDialog.showingTheFirst20000CharactersTheEntire')}</span>}
+      </>}
+      {result?.status === 'ok' && <div className="banner" role="status"><UiLabel>{`Import completed · ${result.rows.toLocaleString()} rows${result.statements !== undefined ? ` · ${result.statements.toLocaleString()} statements` : ''}`}</UiLabel></div>}
+      {result && result.status !== 'ok' && <div className="banner" role="status">
+        {result.status === 'outcome_unknown'
+          ? text('tableImportDialog.theLastOperationSOutcomeIsUnknownCheck')
+          : result.status === 'cancelled'
+            ? text('tableImportDialog.importStopped')
+            : text('tableImportDialog.importStoppedAtAnError')}
+        {' '}{text('tableImportDialog.rowsWereConfirmedImported', { count: result.rows.toLocaleString() })}
+        {result.statements !== undefined && text('tableImportDialog.statementsCompleted', { count: result.statements })}
+        {text('tableImportDialog.chooseTheFileAgainToStartANew')}
+      </div>}
       {(error || result?.error) && <ErrorView error={(error ?? result?.error)!} />}
     </div>
   </Modal>;

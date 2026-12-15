@@ -120,8 +120,15 @@ export abstract class Dialect {
 
     let orderBy = '';
     if (req.sort) {
-      if (known && !known.has(req.sort.column)) errors.push(`Unknown sort column: ${req.sort.column}`);
-      else orderBy = ` ORDER BY ${this.quoteIdent(req.sort.column)} ${req.sort.dir === 'desc' ? 'DESC' : 'ASC'}`;
+      const sorts = [req.sort, ...(req.sort.then ?? [])];
+      const clauses = sorts.flatMap(({ column, dir }) => {
+        if (known && !known.has(column)) {
+          errors.push(`Unknown sort column: ${column}`);
+          return [];
+        }
+        return [`${this.quoteIdent(column)} ${dir === 'desc' ? 'DESC' : 'ASC'}`];
+      });
+      if (clauses.length) orderBy = ` ORDER BY ${clauses.join(', ')}`;
     }
 
     const base = `SELECT ${selectList} FROM ${this.qualify(req.object)}${where ? ` WHERE ${where}` : ''}`;

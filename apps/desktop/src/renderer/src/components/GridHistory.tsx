@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import { useEffect, useState } from 'react';
 import { describePath } from '@earthql/core';
 import type { GridHistoryEntry } from '../../../shared/api';
@@ -25,7 +26,7 @@ export function GridHistory({ sessionId }: { sessionId: string }) {
   }, [sessionId, revision]);
 
   return <div className="scroll grow">
-    {error ? <div className="tree-msg" role="alert">Data Grid history could not be loaded. {error}</div> :
+    {error ? <div className="tree-msg" role="alert"><UiLabel>Data Grid history could not be loaded.</UiLabel> {error}</div> :
       !entries ? <div className="tree-msg"><Spinner /></div> :
       !entries.length ? <div className="tree-msg">Saves from the Data Grid appear here. History is stored on this Mac.</div> :
       entries.map((entry) => {
@@ -47,7 +48,7 @@ export function GridHistory({ sessionId }: { sessionId: string }) {
         </div>;
       })}
     {selected && <Modal title={`Changes · ${describePath(selected.object)}`} onClose={() => setSelected(undefined)} footer={
-      <button className="btn primary" autoFocus onClick={() => setSelected(undefined)}>Done</button>
+      <button className="btn primary" autoFocus onClick={() => setSelected(undefined)}><UiLabel>Done</UiLabel></button>
     }>
       <GridChangeList changes={selected.changes} />
     </Modal>}

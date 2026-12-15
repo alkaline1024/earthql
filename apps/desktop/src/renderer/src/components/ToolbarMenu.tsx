@@ -1,3 +1,6 @@
+import { useAppLanguage } from '../app-language';
+import { localizeUiText } from '../../../shared/ui-labels';
+import { UiLabel } from './LocalizedText';
 import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -44,11 +47,12 @@ export function ToolbarDropdown({
   /** Receives `close` — call it from each leaf item's onClick after running the action. */
   children: (close: () => void) => ReactNode;
 }) {
+  const language = useAppLanguage((state) => state.language);
   const { open, setOpen, root } = useAnchoredMenu();
   const close = () => setOpen(false);
   return (
     <div className="toolbar-dropdown no-drag" ref={root}>
-      <button type="button" className="btn small" title={title} disabled={disabled} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+      <button type="button" className="btn small" title={title ? localizeUiText(language, title) : undefined} disabled={disabled} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
         {trigger}
         <ChevronDown />
       </button>
@@ -84,17 +88,18 @@ export function SplitButton({
   /** Receives `close` — call it from each leaf item's onClick after running the action. */
   children: (close: () => void) => ReactNode;
 }) {
+  const language = useAppLanguage((state) => state.language);
   const { open, setOpen, root } = useAnchoredMenu();
   const close = () => setOpen(false);
   return (
     <div className="split-btn no-drag" ref={root}>
-      <button type="button" className={`btn small${className ? ` ${className}` : ''}`} title={title} disabled={disabled} onClick={onClick}>
-        {label}
+      <button type="button" className={`btn small${className ? ` ${className}` : ''}`} title={title ? localizeUiText(language, title) : undefined} disabled={disabled} onClick={onClick}>
+        <UiLabel>{label}</UiLabel>
       </button>
       <button
         type="button"
         className={`btn small split-btn-chevron${className ? ` ${className}` : ''}`}
-        aria-label={menuLabel}
+        aria-label={localizeUiText(language, menuLabel)}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
@@ -103,7 +108,7 @@ export function SplitButton({
         <ChevronDown />
       </button>
       {open && (
-        <div className={`toolbar-menu${align === 'right' ? ' align-right' : ''}${menuClassName ? ` ${menuClassName}` : ''}`} role="menu" aria-label={menuLabel}>
+        <div className={`toolbar-menu${align === 'right' ? ' align-right' : ''}${menuClassName ? ` ${menuClassName}` : ''}`} role="menu" aria-label={localizeUiText(language, menuLabel)}>
           {children(close)}
         </div>
       )}

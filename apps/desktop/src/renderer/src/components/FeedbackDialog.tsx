@@ -1,3 +1,4 @@
+import { UiLabel, AppMessage } from './LocalizedText';
 import { useEffect, useRef, useState } from 'react';
 import type { ErrorInfo } from '@earthql/core';
 import { FEEDBACK_MAX_DESCRIPTION, FEEDBACK_MAX_TITLE, type FeedbackKind, type FeedbackSettings } from '../../../shared/feedback';
@@ -69,20 +70,20 @@ export function FeedbackDialog({ screenshot, onClose }: { screenshot: string | n
       <>
         {pending && <Spinner />}
         <span className="spacer" />
-        <button className="btn" disabled={pending} onClick={onClose}>{receipt ? 'Done' : 'Cancel'}</button>
+        <button className="btn" disabled={pending} onClick={onClose}><UiLabel>{receipt ? 'Done' : 'Cancel'}</UiLabel></button>
         {!receipt && <button className="btn primary" disabled={pending || (showSettings ? !url.trim() : !ready || !title.trim())}
-          onClick={showSettings ? saveSettings : send}>{showSettings ? 'Save Settings' : 'Send Feedback'}</button>}
+          onClick={showSettings ? saveSettings : send}><UiLabel>{showSettings ? 'Save Settings' : 'Send Feedback'}</UiLabel></button>}
       </>
     }>
       {receipt ? (
         <div className="col" role="status">
-          <b>Feedback sent</b>
-          <span>Reference <code>{receipt}</code></span>
+          <b><UiLabel>Feedback sent</UiLabel></b>
+          <span><UiLabel>Reference</UiLabel> <code>{receipt}</code></span>
         </div>
       ) : (
         <div className="col feedback-form">
           <div className="row">
-            <b>{showSettings ? 'Feedback Settings' : 'I’d love to hear from you!'}</b>
+            <b><UiLabel>{showSettings ? 'Feedback Settings' : 'I’d love to hear from you!'}</UiLabel></b>
             <span className="spacer" />
             {!settings?.bundled && (
               <button className="btn small ghost" disabled={pending} onClick={() => { setShowSettings(!showSettings); setError(undefined); setKey(''); }}>
@@ -90,7 +91,7 @@ export function FeedbackDialog({ screenshot, onClose }: { screenshot: string | n
               </button>
             )}
           </div>
-          {!showSettings && <span className="muted">Found a bug or have an idea? Even the little things help make EarthQL better.</span>}
+          {!showSettings && <span className="muted"><AppMessage id="feedbackDialog.foundABugOrHaveAnIdeaEven" /></span>}
           {showSettings ? (
             <>
               <label className="col">Apps Script Web App URL
@@ -100,35 +101,35 @@ export function FeedbackDialog({ screenshot, onClose }: { screenshot: string | n
                 <input className="input" type="password" autoComplete="off" value={key} disabled={pending} onChange={(e) => setKey(e.target.value)}
                   placeholder={ready && url.trim() === settings?.endpoint ? 'Stored in Keychain' : '64-character key from your Apps Script setup'} />
               </label>
-              <span className="small muted">Use the same key as the FEEDBACK_KEY script property. EarthQL stores it in macOS Keychain.</span>
+              <span className="small muted"><AppMessage id="feedbackDialog.useTheSameKeyAsTheFeedbackKey" /></span>
             </>
           ) : (
             <>
-              <label className="col">Type
+              <label className="col"><UiLabel>Type</UiLabel>
                 <select className="input" value={kind} disabled={pending} onChange={(e) => setKind(e.target.value === 'suggestion' ? 'suggestion' : 'bug')}>
-                  <option value="bug">Bug</option><option value="suggestion">Suggestion</option>
+                  <option value="bug"><UiLabel>Bug</UiLabel></option><option value="suggestion"><UiLabel>Suggestion</UiLabel></option>
                 </select>
               </label>
-              <label className="col">Title
+              <label className="col"><UiLabel>Title</UiLabel>
                 <input className="input" value={title} maxLength={FEEDBACK_MAX_TITLE} disabled={pending} onChange={(e) => setTitle(e.target.value)} />
               </label>
-              <label className="col">Description (optional)
+              <label className="col"><UiLabel>Description (optional)</UiLabel>
                 <textarea className="input" value={description} rows={4} maxLength={FEEDBACK_MAX_DESCRIPTION} disabled={pending} onChange={(e) => setDescription(e.target.value)} />
               </label>
               {image ? (
                 <>
                   <div className="row">
                     <label className="check">
-                      <input type="checkbox" checked={attach} disabled={pending} onChange={(e) => setAttach(e.target.checked)} /> Attach screenshot
+                      <input type="checkbox" checked={attach} disabled={pending} onChange={(e) => setAttach(e.target.checked)} /> <UiLabel>Attach screenshot</UiLabel>
                     </label>
                     <span className="spacer" />
-                    <button className="btn small ghost" disabled={pending} onClick={() => { setImage(null); setAttach(false); }}>Remove screenshot</button>
+                    <button className="btn small ghost" disabled={pending} onClick={() => { setImage(null); setAttach(false); }}><UiLabel>Remove screenshot</UiLabel></button>
                   </div>
                   <FeedbackScreenshot image={image} onEdit={setImage} disabled={pending}
                     onReset={image !== screenshot && screenshot ? () => setImage(screenshot) : undefined} />
                 </>
-              ) : <span className="small muted">This report will be sent without a screenshot.</span>}
-              {!ready && <span className="small muted">Enter the URL and submission key in Feedback Settings to enable sending.</span>}
+              ) : <span className="small muted"><AppMessage id="feedbackDialog.thisReportWillBeSentWithoutAScreenshot" /></span>}
+              {!ready && <span className="small muted"><AppMessage id="feedbackDialog.enterTheUrlAndSubmissionKeyInFeedback" /></span>}
             </>
           )}
           {error && <ErrorView error={error} />}

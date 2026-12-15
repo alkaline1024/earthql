@@ -1,3 +1,4 @@
+import { UiLabel, AppMessage } from './LocalizedText';
 import { MaterialIcon } from './MaterialIcon';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -20,7 +21,7 @@ import { ContextSubmenu } from './ContextSubmenu';
 import { Modal, plural } from './common';
 import { useShortcuts } from './Shortcut';
 import { GRID_COPY_FORMATS, effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
-import { copyGridRows, gridRowsFromText, type GridRowsClipboard } from '../grid-clipboard';
+import { copyGridRows, gridRowsFromText, writeClipboardHtml, type GridRowsClipboard } from '../grid-clipboard';
 import { useApp } from '../store';
 
 const ROW_H = 26;
@@ -94,39 +95,112 @@ function renderCell(c: Cell) {
   return <span>{s.length > 500 ? s.slice(0, 500) + '…' : s.replace(/\n/g, '↵')}</span>;
 }
 
-function initialWidths(columns: ResultColumn[], rows: Cell[][], sampleLimit = 60): number[] {
+function initialWidths(columns: ResultColumn[], rows: Cell[][], sampleLimit = 60, fitContent = false): number[] {
   return columns.map((col, i) => {
     // Header shows the name and the type side by side.
     let w = col.name.length * 7.5 + col.type.length * 6.2 + 30;
     for (let r = 0; r < Math.min(rows.length, sampleLimit); r++) {
       const v = rows[r][i];
       const len = v === null ? 4 : isBinaryCell(v) ? 24 : String(v).length;
-      w = Math.max(w, Math.min(len, 60) * 7.4 + 18);
+      w = Math.max(w, Math.min(len, fitContent ? 501 : 60) * 7.4 + 18);
     }
-    return Math.round(Math.max(70, Math.min(w, 380)));
+    return Math.round(Math.max(70, Math.min(w, fitContent ? 4000 : 380)));
   });
 }
 
-async function writeClipboardHtml(html: string, plainFallback: string) {
-  try {
-    const ClipboardItemCtor = (window as unknown as { ClipboardItem?: typeof ClipboardItem }).ClipboardItem;
-    if (!ClipboardItemCtor) throw new Error('ClipboardItem unavailable');
-    await navigator.clipboard.write([
-      new ClipboardItemCtor({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([plainFallback], { type: 'text/plain' }),
+type DataGridProps = {
+  columns: ResultColumn[];
+  rows: Cell[][];
+  scrollPosition?: { current: { top: number; left: number } | null };
+  sort?: Sort;
+  onSort?: (column: string) => void;
+  onSetSort?: (sort: Sort | undefined) => void;
+  onFilterColumn?: (column: string) => void;
+  rowOffset?: number;
+  expandRows?: boolean;
+  emptyText?: string;
+  editing?: GridEditing;
+  onRefresh?(): void;
+  showRefreshShortcut?: boolean;
+  onExportPage?(): void;
+  tableActions?: TableGridActions;
+  cellLinks?(row: number, column: number): { label: string; open(): void }[];
+  isNewRow?(row: number): boolean;
+  isDeletedRow?(row: number): boolean;
+  onFocusedColumnChange?(column: string | null): void;
+  focusCell?: { row: number; column: number; version: number };
+};
+
+export function DataGrid(props: DataGridProps) {
+  const key = JSON.stringify(props.columns.map(({ name, type }) => [name, type]));
+  const [layout, setLayout] = useState<{ key: string; order: number[]; hidden: number[] }>(() => ({
+    key, order: props.columns.map((_, i) => i), hidden: [],
+  }));
+  const current = useMemo(() => layout.key === key ? layout : { key, order: props.columns.map((_, i) => i), hidden: [] }, [layout, key]);
+  const visible = useMemo(() => current.order.filter((i) => !current.hidden.includes(i)), [current]);
+  const visibleColumns = useMemo(() => visible.map((i) => props.columns[i]), [visible, props.columns]);
+  const visibleRows = useMemo(() => props.rows.map((row) => visible.map((i) => row[i])), [visible, props.rows]);
+  useEffect(() => {
+    const column = props.focusCell?.column;
+    if (column !== undefined && current.hidden.includes(column)) {
+      setLayout({ ...current, hidden: current.hidden.filter((i) => i !== column) });
+    }
+  }, [props.focusCell, current]);
+  const editing = props.editing;
+  const projectedEditing: GridEditing | undefined = editing && {
+    canEdit: (row, col) => editing.canEdit(row, visible[col]),
+    nullable: (col) => editing.nullable(visible[col]),
+    changed: (row, col) => editing.changed(row, visible[col]),
+    change: (row, col, value, group) => editing.change(row, visible[col], value, group),
+    ...(editing.cancelEdit && { cancelEdit: editing.cancelEdit }),
+    ...(editing.choices && { choices: (row: number, col: number) => editing.choices!(row, visible[col]) }),
+    ...(editing.isDefault && { isDefault: (row: number, col: number) => editing.isDefault!(row, visible[col]) }),
+    ...(editing.canDefault && { canDefault: (row: number, col: number) => editing.canDefault!(row, visible[col]) }),
+    ...(editing.setDefault && { setDefault: (row: number, col: number, group?: object) => editing.setDefault!(row, visible[col], group) }),
+    ...(editing.isNow && { isNow: (row: number, col: number) => editing.isNow!(row, visible[col]) }),
+    ...(editing.setNow && { setNow: (row: number, col: number, group?: object) => editing.setNow!(row, visible[col], group) }),
+  };
+  const focusColumn = props.focusCell ? visible.indexOf(props.focusCell.column) : -1;
+  return <DataGridContent {...props}
+    columns={visibleColumns}
+    rows={visibleRows}
+    editing={projectedEditing}
+    tableActions={props.tableActions && {
+      ...props.tableActions,
+      ...(props.tableActions.onPasteRows && {
+        onPasteRows: (clipboard: GridRowsClipboard) => props.tableActions!.onPasteRows!({
+          ...clipboard, columns: clipboard.columns ?? visibleColumns.map(({ name }) => name),
+        }),
       }),
-    ]);
-  } catch {
-    await navigator.clipboard.writeText(plainFallback);
-  }
+    }}
+    cellLinks={props.cellLinks && ((row, col) => props.cellLinks!(row, visible[col]))}
+    focusCell={props.focusCell && focusColumn >= 0 ? { ...props.focusCell, column: focusColumn } : undefined}
+    onHideColumn={(index) => setLayout({ ...current, hidden: [...current.hidden, visible[index]] })}
+    onShowAllColumns={() => setLayout({ ...current, hidden: [] })}
+    hasHiddenColumns={current.hidden.length > 0}
+    onResetColumnPositions={() => setLayout({ ...current, order: props.columns.map((_, i) => i) })}
+    onMoveColumn={(from, to) => {
+      const source = visible[from];
+      const target = visible[to];
+      if (source === target) return;
+      const order = current.order.filter((i) => i !== source);
+      order.splice(order.indexOf(target) + (from < to ? 1 : 0), 0, source);
+      setLayout({ ...current, order });
+    }} />;
 }
 
-export function DataGrid({
+export function DataGridContent({
   columns,
   rows,
   sort,
   onSort,
+  onSetSort,
+  onFilterColumn,
+  onHideColumn,
+  onShowAllColumns,
+  hasHiddenColumns,
+  onResetColumnPositions,
+  onMoveColumn,
   rowOffset = 0,
   expandRows = false,
   emptyText = 'No rows',
@@ -141,30 +215,12 @@ export function DataGrid({
   focusCell,
   onFocusedColumnChange,
   scrollPosition,
-}: {
-  columns: ResultColumn[];
-  rows: Cell[][];
-  /** Optional per-tab scroll memory, restored when a refreshed grid mounts. */
-  scrollPosition?: { current: { top: number; left: number } | null };
-  sort?: Sort;
-  onSort?: (column: string) => void;
-  rowOffset?: number;
-  expandRows?: boolean;
-  emptyText?: string;
-  editing?: GridEditing;
-  /** Shown as "Refresh" in the context menu; omit to hide it. */
-  onRefresh?(): void;
-  /** Show the tab-refresh binding when it invokes the same action. */
-  showRefreshShortcut?: boolean;
-  /** Shown as "Export current page…"; omit to hide it. */
-  onExportPage?(): void;
-  /** Row/table-level actions; omit entirely for read-only results (e.g. SQL query output). */
-  tableActions?: TableGridActions;
-  cellLinks?(row: number, column: number): { label: string; open(): void }[];
-  isNewRow?(row: number): boolean;
-  isDeletedRow?(row: number): boolean;
-  onFocusedColumnChange?(column: string | null): void;
-  focusCell?: { row: number; column: number; version: number };
+}: DataGridProps & {
+  onHideColumn?: (index: number) => void;
+  onShowAllColumns?: () => void;
+  hasHiddenColumns?: boolean;
+  onResetColumnPositions?: () => void;
+  onMoveColumn?: (from: number, to: number) => void;
 }) {
   const sc = useShortcuts();
   const toast = useApp((state) => state.toast);
@@ -180,7 +236,8 @@ export function DataGrid({
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ col: ResultColumn; value: Cell; expression?: 'DEFAULT' | 'NOW()' } | null>(null);
   const [editor, setEditor] = useState<{ r: number; c: number; initial: string | null; initialDefault?: boolean; initialNow?: boolean; typed?: boolean } | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; columnName?: string; columnIndex?: number } | null>(null);
+  const draggedColumn = useRef<number | null>(null);
   const dragging = useRef(false);
   const editOnClick = useRef<{ r: number; c: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -561,10 +618,10 @@ export function DataGrid({
   // Context menu
   // ---------------------------------------------------------------------------
 
-  function openMenu(x: number, y: number) {
+  function openMenu(x: number, y: number, columnName?: string, columnIndex?: number) {
     focusBeforeMenu.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setEditor(null);
-    setMenu({ x, y });
+    setMenu({ x, y, columnName, columnIndex });
   }
 
   function invoke(action: () => void) {
@@ -597,7 +654,7 @@ export function DataGrid({
   }, [menu]);
 
   function onMenuKey(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (handleCopyShortcut(event)) return;
+    if (menu?.columnName === undefined && handleCopyShortcut(event)) return;
     if (event.key === 'Escape' || event.key === 'Tab') {
       setMenu(null);
       focusBeforeMenu.current?.focus();
@@ -621,6 +678,7 @@ export function DataGrid({
   const selectedCellCount = rangeBounds ? (rangeBounds.r2 - rangeBounds.r1 + 1) * (rangeBounds.c2 - rangeBounds.c1 + 1) : 0;
   const canEditFocus = !!editing && !!sel && editing.canEdit(sel.r, sel.c);
   const showValueActions = !!editing && !tableActions?.structureLabel;
+  const menuColumnName = menu?.columnName;
   const showRowActions = !!tableActions?.onAddRow ||
     (!!tableActions?.onDuplicateRows && (!tableActions.structureLabel || selectedRows.length > 0));
   function copyAsItems(scope: 'rows' | 'cells') {
@@ -643,11 +701,37 @@ export function DataGrid({
             className={`ghead${onSort ? ' sortable' : ''}`}
             style={{ width: widths[i] }}
             title={`${c.name} · ${c.type}${onSort ? ' — click to sort' : ''}`}
+            draggable={!!onMoveColumn}
+            onDragStart={(event) => {
+              draggedColumn.current = i;
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('application/x-earthql-grid-column', String(i));
+            }}
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes('application/x-earthql-grid-column')) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+            }}
+            onDrop={(event) => {
+              if (draggedColumn.current === null) return;
+              event.preventDefault();
+              event.stopPropagation();
+              onMoveColumn?.(draggedColumn.current, i);
+              draggedColumn.current = null;
+            }}
+            onDragEnd={() => { draggedColumn.current = null; }}
             onClick={() => onSort?.(c.name)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              openMenu(event.clientX, event.clientY, c.name, i);
+            }}
           >
             <span className="hname">{c.name}</span>
             <span className="htype">{c.type}</span>
-            {sort?.column === c.name && <span className="sort"><GridChevron direction={sort.dir === 'asc' ? 'up' : 'down'} /></span>}
+            {[sort, ...(sort?.then ?? [])].map((item, index) => item?.column === c.name
+              ? <span className="sort" key={index}><GridChevron direction={item.dir === 'asc' ? 'up' : 'down'} />{sort?.then?.length ? index + 1 : null}</span>
+              : null)}
             <span className="resize" title="Double-click to fit column" onMouseDown={(e) => startResize(i, e)} onClick={(e) => e.stopPropagation()}
               onDoubleClick={(event) => {
                 event.stopPropagation();
@@ -659,7 +743,7 @@ export function DataGrid({
       </div>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columns, rows, widths, sort, onSort, total, rowNumW],
+    [columns, rows, widths, sort, onSort, onMoveColumn, total, rowNumW],
   );
 
   return (
@@ -725,7 +809,7 @@ export function DataGrid({
                         else editing?.change(vr.index, ci, choice.value, group);
                         if (group) finishEdit();
                       }}>
-                      <option value="" disabled>Choose a value</option>
+                      <option value="" disabled><UiLabel>Choose a value</UiLabel></option>
                       {choices.map((choice, index) => <option key={index} value={index} disabled={choice.disabled}>{choice.label}</option>)}
                     </select>
                   </span>;
@@ -827,7 +911,47 @@ export function DataGrid({
         </div>
       </div>
       {menu && (
-        <div className="tab-context-menu grid-context-menu" ref={menuRef} role="menu" aria-label="Cell actions" onKeyDown={onMenuKey}>
+        <div className="tab-context-menu grid-context-menu" ref={menuRef} role="menu"
+          aria-label={menuColumnName === undefined ? 'Cell actions' : 'Column actions'} onKeyDown={onMenuKey}>
+          {menuColumnName !== undefined ? (
+            <>
+            <ContextMenuItem icon="copy" label="Copy name" onClick={() => invoke(() => {
+              void navigator.clipboard.writeText(menuColumnName).catch(reportClipboardError);
+            })} />
+            <div className="conn-menu-separator" role="separator" />
+            <ContextMenuItem icon="filter" label="Filter with column" disabled={!onFilterColumn}
+              onClick={() => invoke(() => onFilterColumn?.(menuColumnName))} />
+            <ContextMenuItem icon="view" label="Hide this column" disabled={!onHideColumn || columns.length <= 1}
+              onClick={() => invoke(() => { if (menu.columnIndex !== undefined) onHideColumn?.(menu.columnIndex); })} />
+            <div className="conn-menu-separator" role="separator" />
+            <ContextMenuItem icon="expand" label="Expand columns to fit the content"
+              onClick={() => invoke(() => setWidths(initialWidths(columns, rows, rows.length, true)))} />
+            <ContextMenuItem icon="refresh" label="Reset column positions" disabled={!onResetColumnPositions}
+              onClick={() => invoke(() => onResetColumnPositions?.())} />
+            <ContextMenuItem icon="view" label="Show all columns" disabled={!hasHiddenColumns}
+              onClick={() => invoke(() => onShowAllColumns?.())} />
+            <div className="conn-menu-separator" role="separator" />
+            <ContextMenuItem icon="chevronUp" label="Sort Ascending" disabled={!onSetSort}
+              onClick={() => invoke(() => onSetSort?.({ column: menuColumnName, dir: 'asc' }))} />
+            <ContextMenuItem icon="chevron" label="Sort Descending" disabled={!onSetSort}
+              onClick={() => invoke(() => onSetSort?.({ column: menuColumnName, dir: 'desc' }))} />
+            <ContextSubmenu label="Sort multiple Columns" icon={<ContextMenuIcon name="data" />} disabled={!onSetSort}>
+              {(['asc', 'desc'] as const).map((dir) => <ContextMenuItem key={dir}
+                icon={dir === 'asc' ? 'chevronUp' : 'chevron'} label={dir === 'asc' ? 'Ascending' : 'Descending'}
+                onClick={() => invoke(() => {
+                  const previous = sort ? [sort, ...(sort.then ?? [])].map(({ column, dir }) => ({ column, dir })) : [];
+                  const index = previous.findIndex(({ column }) => column === menuColumnName);
+                  if (index >= 0) previous[index] = { column: menuColumnName, dir };
+                  else previous.push({ column: menuColumnName, dir });
+                  const [first, ...then] = previous;
+                  onSetSort?.({ ...first, ...(then.length ? { then } : {}) });
+                })} />)}
+            </ContextSubmenu>
+            <div className="conn-menu-separator" role="separator" />
+            <ContextMenuItem icon="close" label="Remove sort" disabled={!onSetSort || !sort}
+              onClick={() => invoke(() => onSetSort?.(undefined))} />
+            </>
+          ) : <>
           {onRefresh && <>
             <ContextMenuItem icon="refresh" label="Refresh" shortcut={showRefreshShortcut ? 'refresh' : undefined} onClick={() => invoke(onRefresh)} />
             <div className="conn-menu-separator" role="separator" />
@@ -884,7 +1008,7 @@ export function DataGrid({
           {tableActions?.onQuickFilter && (
             <>
               <div className="conn-menu-separator" role="separator" />
-              <ContextSubmenu label="Quick Filter" icon={<ContextMenuIcon name="filter" />} disabled={!sel}>
+              <ContextSubmenu label="Quick Filter" icon={<ContextMenuIcon name="filter" />} disabled={!sel} fitContent>
                 {QUICK_FILTER_OPS.map((o) => (
                   <ContextMenuItem key={o.op} icon="filter"
                     label={sel ? `${columns[sel.c].name} ${o.label}${o.needsValue ? ` ${JSON.stringify(cellToText(rows[sel.r]?.[sel.c] ?? null, 'NULL'))}` : ''}` : o.label}
@@ -911,15 +1035,16 @@ export function DataGrid({
                 onClick={() => invoke(() => tableActions.onDeleteRows!(selectedRows))} />
             </>
           )}
+          </>}
         </div>
       )}
       {jsonEditor && (
         <Modal title={columns[jsonEditor.c].name} headExtra={<span className="pill">{columns[jsonEditor.c].type}</span>}
           onClose={() => { setJsonEditor(null); setJsonError(null); }}
           footer={<>
-            <span className="muted small">Apply stages the change. Save writes it to the database.</span>
+            <span className="muted small"><AppMessage id="dataGrid.applyStagesTheChangeSaveWritesItTo" /></span>
             <span className="spacer" />
-            <button className="btn" onClick={() => setJsonEditor(null)}>Cancel</button>
+            <button className="btn" onClick={() => setJsonEditor(null)}><UiLabel>Cancel</UiLabel></button>
             <button className="btn primary" disabled={!editing?.canEdit(jsonEditor.r, jsonEditor.c)} onClick={() => {
               if (!jsonEditor.isNull) {
                 try { JSON.parse(jsonEditor.text); }
@@ -928,7 +1053,7 @@ export function DataGrid({
               editing?.change(jsonEditor.r, jsonEditor.c, jsonEditor.isNull ? null : jsonEditor.text);
               setJsonEditor(null);
               setJsonError(null);
-            }}>Apply</button>
+            }}><UiLabel>Apply</UiLabel></button>
           </>}>
           {editing?.nullable(jsonEditor.c) && <label className="json-cell-null">
             <input type="checkbox" checked={jsonEditor.isNull} onChange={(event) => {
@@ -942,7 +1067,7 @@ export function DataGrid({
               if (jsonEditor.typed) event.currentTarget.setSelectionRange(jsonEditor.text.length, jsonEditor.text.length);
             }}
             onChange={(event) => { setJsonEditor({ ...jsonEditor, text: event.target.value, isNull: false }); setJsonError(null); }} />
-          {jsonError && <p id="json-cell-error" role="alert" className="json-cell-error">{jsonError}</p>}
+          {jsonError && <p id="json-cell-error" role="alert" className="json-cell-error"><UiLabel>{jsonError}</UiLabel></p>}
         </Modal>
       )}
 
@@ -961,7 +1086,7 @@ export function DataGrid({
           )}
           <div className="row" style={{ marginTop: 10 }}>
             <button className="btn small" disabled={!!viewer.expression} onClick={() => void navigator.clipboard.writeText(cellToText(viewer.value, 'NULL'))}>
-              Copy
+              <UiLabel>Copy</UiLabel>
             </button>
           </div>
         </Modal>

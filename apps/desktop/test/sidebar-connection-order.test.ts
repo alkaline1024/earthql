@@ -120,4 +120,52 @@ describe('sidebar connection ordering', () => {
     expect(html.indexOf('aria-label="Alpha"')).toBeLessThan(html.indexOf('aria-label="Gamma"'));
     expect(html).toContain('Drag to reorder connections');
   });
+
+  it('keeps a connecting connection in its saved sidebar position', async () => {
+    useApp.setState({
+      activeProfileId: null,
+      connections: { a: connection('a'), c: connection('c') },
+      connecting: { b: true },
+      sidebarConnectionOrder: ['c', 'b', 'a'],
+      profiles,
+    });
+    const store = await import('../src/renderer/src/store');
+    vi.doMock('../src/renderer/src/store', () => ({
+      ...store,
+      useApp: Object.assign((selector?: (state: ReturnType<typeof useApp.getState>) => unknown) =>
+        selector ? selector(useApp.getState()) : useApp.getState(), useApp),
+    }));
+    const { Sidebar } = await import('../src/renderer/src/components/Sidebar');
+    const html = renderToStaticMarkup(createElement(Sidebar));
+    const gamma = html.indexOf('aria-label="Gamma"');
+    const connectingBeta = html.indexOf('aria-label="Connecting to Beta"');
+    const alpha = html.indexOf('aria-label="Alpha"');
+    expect(gamma).toBeGreaterThan(-1);
+    expect(connectingBeta).toBeGreaterThan(gamma);
+    expect(alpha).toBeGreaterThan(connectingBeta);
+  });
+
+  it('keeps the connections list visible in the expanded AI sidebar', async () => {
+    useApp.setState({
+      activeProfileId: 'a',
+      connections: { a: connection('a') },
+      profiles,
+    });
+    const store = await import('../src/renderer/src/store');
+    vi.doMock('../src/renderer/src/store', () => ({
+      ...store,
+      useApp: Object.assign((selector?: (state: ReturnType<typeof useApp.getState>) => unknown) =>
+        selector ? selector(useApp.getState()) : useApp.getState(), useApp),
+    }));
+    const { Sidebar } = await import('../src/renderer/src/components/Sidebar');
+    const html = renderToStaticMarkup(createElement(Sidebar, {
+      expanded: true, titlebarControl: createElement('button', { 'aria-label': 'Toggle Sidebar' }),
+    }));
+    expect(html).toContain('class="sidebar sidebar-with-switcher ai-expanded"');
+    expect(html).toContain('aria-label="Open connections"');
+    expect(html).toContain('aria-label="Alpha"');
+    expect(html).not.toContain('> Connections</button>');
+    expect(html).not.toContain('aria-label="Toggle Sidebar"');
+    expect(renderToStaticMarkup(createElement(Sidebar))).toContain('> Connections</button>');
+  });
 });

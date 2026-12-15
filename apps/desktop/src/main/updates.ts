@@ -1,3 +1,4 @@
+import { nativeText } from './app-localization';
 import { app, BrowserWindow, dialog, ipcMain, type MessageBoxOptions } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { copyFile, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -97,6 +98,12 @@ export function createUpdateCheck(beforeRestart: () => Promise<void>, restartFai
   timer.unref();
 
   function message(options: MessageBoxOptions) {
+    options = {
+      ...options,
+      message: nativeText(options.message),
+      detail: options.detail ? nativeText(options.detail) : undefined,
+      buttons: (options.buttons ?? ['OK']).map((button) => nativeText(button)),
+    };
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
     return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
   }

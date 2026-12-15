@@ -8,7 +8,8 @@ export function MaterialIcon({ name, size = 14, className }: {
   className?: string;
 }) {
   const { rounded, sharp } = materialSymbolPaths[name];
-  return <svg className={className} width={size} height={size} viewBox="0 -960 960 960"
+  const iconClass = name === 'askAi' ? ['ai-icon', className].filter(Boolean).join(' ') : className;
+  return <svg className={iconClass} width={size} height={size} viewBox="0 -960 960 960"
     fill="currentColor" aria-hidden="true">
     <path className="classic-glyph" d={sharp} />
     <path className="modern-glyph" d={rounded} />

@@ -1,3 +1,4 @@
+import { UiLabel, AppMessage } from './LocalizedText';
 import { backgroundTransfer, trackTransfer } from '../background-transfer';
 import { useEffect, useRef, useState } from 'react';
 import { describePath, type ObjectPath, type TreeNode } from '@earthql/core';
@@ -95,7 +96,7 @@ export function TableExportDialog({ profileId, object, selectedObjects, views = 
     setStopping(false);
     if (outcome.status === 'ok') {
       if (exportSuccessDialog) { setDonePath(outcome.path); setPhase('success'); }
-      else { toast('ok', `Export completed · ${outcome.rows?.toLocaleString() ?? 0} rows`, 'Export'); onClose(); }
+      else { toast('ok', { id: 'notification.exportComplete', values: { count: outcome.rows?.toLocaleString() ?? 0 } }, 'Export'); onClose(); }
     } else {
       if (outcome.status !== 'dialog-cancelled') setResult(outcome);
       setPhase('configure');
@@ -114,15 +115,15 @@ export function TableExportDialog({ profileId, object, selectedObjects, views = 
 
   return <>
     <Modal title="Export tables" onClose={() => { if (!running && !customize) onClose(); }} footer={<>
-      {running && <><Spinner /><span className="muted">Starting export…</span></>}
+      {running && <><Spinner /><span className="muted"><UiLabel>Starting export…</UiLabel></span></>}
       <span className="spacer" />
-      <button className="btn" disabled={running} onClick={onClose}>Cancel</button><button className="btn primary" disabled={running || !enabledItems.length || !fileName.trim()} onClick={() => void run()}>Export…</button>
+      <button className="btn" disabled={running} onClick={onClose}><UiLabel>Cancel</UiLabel></button><button className="btn primary" disabled={running || !enabledItems.length || !fileName.trim()} onClick={() => void run()}><UiLabel>Export…</UiLabel></button>
     </>}>
       <fieldset className="table-transfer-fieldset" disabled={running}>
         <div className="table-export-layout">
           <section className="table-export-items" aria-label="Tables to export">
-            <div className="table-export-list-head"><b>Items</b><label className="check"><input ref={allCheckbox} type="checkbox" aria-label="Select all tables" checked={enabledItems.length === tables.length && tables.length > 0} onChange={(event) => setItems(tables.map((table) => defaultItem(table, event.target.checked)))} />All</label></div>
-            <div className={`table-export-column-head${isSql ? ' with-sql' : ''}`}><span>{object.schema ?? object.database ?? object.catalog ?? 'Tables'}</span>{isSql && <><span title="Create table structure">Structure</span><span title="DROP TABLE before CREATE">Drop</span></>}<span>Data</span></div>
+            <div className="table-export-list-head"><b><UiLabel>Items</UiLabel></b><label className="check"><input ref={allCheckbox} type="checkbox" aria-label="Select all tables" checked={enabledItems.length === tables.length && tables.length > 0} onChange={(event) => setItems(tables.map((table) => defaultItem(table, event.target.checked)))} /><UiLabel>All</UiLabel></label></div>
+            <div className={`table-export-column-head${isSql ? ' with-sql' : ''}`}><span>{object.schema ?? object.database ?? object.catalog ?? 'Tables'}</span>{isSql && <><span title="Create table structure"><UiLabel>Structure</UiLabel></span><span title="DROP TABLE before CREATE"><UiLabel>Drop</UiLabel></span></>}<span><UiLabel>Data</UiLabel></span></div>
             <div className="table-export-table-list">
               {loading && <span className="muted"><Spinner /> Loading tables…</span>}
               {tables.map((table) => {
@@ -138,32 +139,32 @@ export function TableExportDialog({ profileId, object, selectedObjects, views = 
             <div className="segmented table-export-formats" role="group" aria-label="Export format">{(['csv', 'json', 'sql', 'xlsx'] as TableFileFormat[]).map((format) => <button key={format} className={options.format === format ? 'on' : ''} onClick={() => updateOption('format', format)}>{format === 'xlsx' ? 'EXCEL' : format.toUpperCase()}</button>)}</div>
             <div className="table-export-format-options">
               {options.format === 'csv' && <>
-                <label className="check"><input type="checkbox" checked={options.nullToEmpty} onChange={(event) => updateOption('nullToEmpty', event.target.checked)} />Convert NULL to empty</label>
-                <label className="check"><input type="checkbox" checked={options.replaceLineBreaks} onChange={(event) => updateOption('replaceLineBreaks', event.target.checked)} />Convert line breaks to spaces</label>
-                <label className="check"><input type="checkbox" checked={options.headers} onChange={(event) => updateOption('headers', event.target.checked)} />Put field names in the first row</label>
+                <label className="check"><input type="checkbox" checked={options.nullToEmpty} onChange={(event) => updateOption('nullToEmpty', event.target.checked)} /><UiLabel>Convert NULL to empty</UiLabel></label>
+                <label className="check"><input type="checkbox" checked={options.replaceLineBreaks} onChange={(event) => updateOption('replaceLineBreaks', event.target.checked)} /><UiLabel>Convert line breaks to spaces</UiLabel></label>
+                <label className="check"><input type="checkbox" checked={options.headers} onChange={(event) => updateOption('headers', event.target.checked)} /><UiLabel>Put field names in the first row</UiLabel></label>
                 <div className="table-export-option-grid">
-                  <label htmlFor="export-delimiter">Delimiter</label><select id="export-delimiter" className="select" value={options.delimiter} onChange={(event) => updateOption('delimiter', event.target.value)}><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option><option value={'\t'}>Tab</option><option value="|">Pipe (|)</option></select>
-                  <label htmlFor="export-quote">Quote</label><select id="export-quote" className="select" value={options.quote} onChange={(event) => updateOption('quote', event.target.value as 'needed' | 'all')}><option value="needed">If needed</option><option value="all">All fields</option></select>
-                  <label htmlFor="export-linebreak">Line break</label><select id="export-linebreak" className="select" value={options.lineBreak} onChange={(event) => updateOption('lineBreak', event.target.value as '\n' | '\r\n')}><option value={'\n'}>LF (\n)</option><option value={'\r\n'}>CRLF (\r\n)</option></select>
-                  <label htmlFor="export-decimal">Decimal</label><select id="export-decimal" className="select" value={options.decimal} onChange={(event) => updateOption('decimal', event.target.value as '.' | ',')}><option value=".">.</option><option value=",">,</option></select>
+                  <label htmlFor="export-delimiter"><UiLabel>Delimiter</UiLabel></label><select id="export-delimiter" className="select" value={options.delimiter} onChange={(event) => updateOption('delimiter', event.target.value)}><option value=","><UiLabel>Comma (,)</UiLabel></option><option value=";"><UiLabel>Semicolon (;)</UiLabel></option><option value={'\t'}><UiLabel>Tab</UiLabel></option><option value="|"><UiLabel>Pipe (|)</UiLabel></option></select>
+                  <label htmlFor="export-quote"><UiLabel>Quote</UiLabel></label><select id="export-quote" className="select" value={options.quote} onChange={(event) => updateOption('quote', event.target.value as 'needed' | 'all')}><option value="needed"><UiLabel>If needed</UiLabel></option><option value="all"><UiLabel>All fields</UiLabel></option></select>
+                  <label htmlFor="export-linebreak"><UiLabel>Line break</UiLabel></label><select id="export-linebreak" className="select" value={options.lineBreak} onChange={(event) => updateOption('lineBreak', event.target.value as '\n' | '\r\n')}><option value={'\n'}>LF (\n)</option><option value={'\r\n'}>CRLF (\r\n)</option></select>
+                  <label htmlFor="export-decimal"><UiLabel>Decimal</UiLabel></label><select id="export-decimal" className="select" value={options.decimal} onChange={(event) => updateOption('decimal', event.target.value as '.' | ',')}><option value=".">.</option><option value=",">,</option></select>
                 </div>
-                <label className="check"><input type="checkbox" checked={options.bom} onChange={(event) => updateOption('bom', event.target.checked)} />UTF-8 BOM (for Excel)</label>
-                <span className="muted small">Empty strings are quoted to distinguish them from NULL.</span>
+                <label className="check"><input type="checkbox" checked={options.bom} onChange={(event) => updateOption('bom', event.target.checked)} /><UiLabel>UTF-8 BOM (for Excel)</UiLabel></label>
+                <span className="muted small"><AppMessage id="tableExportDialog.emptyStringsAreQuotedToDistinguishThemFrom" /></span>
               </>}
-              {options.format === 'json' && <p className="muted">Export data as a JSON array of objects. NULL remains null; precise numeric strings remain strings.</p>}
-              {isSql && <><label className="check"><input type="checkbox" checked={options.gzip} onChange={(event) => updateOption('gzip', event.target.checked)} />Compress the file using Gzip</label><p className="muted small">Choose Structure, Drop and Data per table. SQL uses this connection’s dialect. Export reports an error if an exact structure definition is unavailable.</p></>}
-              {options.format === 'xlsx' && <><p className="muted">Export one worksheet per table in an Excel workbook.</p><label className="check"><input type="checkbox" checked={options.headers} onChange={(event) => updateOption('headers', event.target.checked)} />Include column headers</label><span className="muted small">Text stays text, including long numeric strings and values starting with “=”.</span></>}
+              {options.format === 'json' && <p className="muted"><AppMessage id="tableExportDialog.exportDataAsAJsonArrayOfObjects" /></p>}
+              {isSql && <><label className="check"><input type="checkbox" checked={options.gzip} onChange={(event) => updateOption('gzip', event.target.checked)} /><UiLabel>Compress the file using Gzip</UiLabel></label><p className="muted small"><AppMessage id="tableExportDialog.chooseStructureDropAndDataPerTableSql" /></p></>}
+              {options.format === 'xlsx' && <><p className="muted"><AppMessage id="tableExportDialog.exportOneWorksheetPerTableInAnExcel" /></p><label className="check"><input type="checkbox" checked={options.headers} onChange={(event) => updateOption('headers', event.target.checked)} /><UiLabel>Include column headers</UiLabel></label><span className="muted small"><AppMessage id="tableExportDialog.textStaysTextIncludingLongNumericStringsAnd" /></span></>}
             </div>
-            <div className="table-export-filename"><label htmlFor="table-export-filename">File name</label><input id="table-export-filename" className="input" value={fileName} onChange={(event) => setFileName(event.target.value)} /><span className="muted">.{extension}</span><button className="btn" onClick={() => { setDraftPattern(pattern); setCustomize(true); }}>Customize…</button></div>
-            <div className="muted small">{enabledItems.length} {enabledItems.length === 1 ? 'table' : 'tables'} selected{extension === 'zip' ? ' · One file per table, bundled in ZIP' : ''}</div>
+            <div className="table-export-filename"><label htmlFor="table-export-filename"><UiLabel>File name</UiLabel></label><input id="table-export-filename" className="input" value={fileName} onChange={(event) => setFileName(event.target.value)} /><span className="muted">.{extension}</span><button className="btn" onClick={() => { setDraftPattern(pattern); setCustomize(true); }}><UiLabel>Customize…</UiLabel></button></div>
+            <div className="muted small"><UiLabel>{`${enabledItems.length} ${enabledItems.length === 1 ? 'table' : 'tables'} selected`}</UiLabel>{extension === 'zip' && <> · <UiLabel>One file per table, bundled in ZIP</UiLabel></>}</div>
           </section>
         </div>
       </fieldset>
       {result?.status === 'error' && result.error && <ErrorView error={result.error} />}
-      {result?.status === 'cancelled-by-user' && <p className="muted">Export stopped. No partial file was saved.</p>}
+      {result?.status === 'cancelled-by-user' && <p className="muted"><UiLabel>Export stopped. No partial file was saved.</UiLabel></p>}
     </Modal>
-    {customize && <Modal narrow title="Customize file name" onClose={() => setCustomize(false)} footer={<><span className="spacer" /><button className="btn" onClick={() => setCustomize(false)}>Cancel</button><button className="btn primary" onClick={() => { setPattern(draftPattern); setFileName(tableFileName(draftPattern, context)); setCustomize(false); }}>Apply</button></>}>
-      <div className="col"><label>Pattern<input className="input" autoFocus style={{ width: '100%', marginTop: 6 }} value={draftPattern} onChange={(event) => setDraftPattern(event.target.value)} /></label><span className="muted small">Type a name or insert patterns below. Remove text to remove a pattern.</span><div className="filename-patterns">{FILE_NAME_TOKENS.map((token) => <button className="btn small" key={token} onClick={() => setDraftPattern((value) => value + `{${token}}`)}>{token === 'monthPretty' ? 'month pretty' : token}</button>)}{['_', '-', ' ', '.'].map((separator) => <button className="btn small" key={separator} onClick={() => setDraftPattern((value) => value + separator)}>{separator === ' ' ? 'space' : separator}</button>)}</div><div className="banner"><span className="muted">Preview</span> {tableFileName(draftPattern, context)}.{extension}</div></div>
+    {customize && <Modal narrow title="Customize file name" onClose={() => setCustomize(false)} footer={<><span className="spacer" /><button className="btn" onClick={() => setCustomize(false)}><UiLabel>Cancel</UiLabel></button><button className="btn primary" onClick={() => { setPattern(draftPattern); setFileName(tableFileName(draftPattern, context)); setCustomize(false); }}><UiLabel>Apply</UiLabel></button></>}>
+      <div className="col"><label><UiLabel>Pattern</UiLabel><input className="input" autoFocus style={{ width: '100%', marginTop: 6 }} value={draftPattern} onChange={(event) => setDraftPattern(event.target.value)} /></label><span className="muted small"><AppMessage id="tableExportDialog.typeANameOrInsertPatternsBelowRemove" /></span><div className="filename-patterns">{FILE_NAME_TOKENS.map((token) => <button className="btn small" key={token} onClick={() => setDraftPattern((value) => value + `{${token}}`)}>{token === 'monthPretty' ? 'month pretty' : token}</button>)}{['_', '-', ' ', '.'].map((separator) => <button className="btn small" key={separator} onClick={() => setDraftPattern((value) => value + separator)}>{separator === ' ' ? <UiLabel>space</UiLabel> : separator}</button>)}</div><div className="banner"><span className="muted"><UiLabel>Preview</UiLabel></span> {tableFileName(draftPattern, context)}.{extension}</div></div>
     </Modal>}
   </>;
 }

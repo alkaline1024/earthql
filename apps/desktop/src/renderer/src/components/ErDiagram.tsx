@@ -1,3 +1,4 @@
+import { UiLabel, AppMessage } from './LocalizedText';
 import { MaterialIcon } from './MaterialIcon';
 import { memo, useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { describePath } from '@earthql/core';
@@ -33,7 +34,7 @@ export function DiagramSidebar({ title, hidden, onClose, children }: { title: st
   const heading = useId();
   return <aside className="er-diagram-sidebar" hidden={hidden} aria-labelledby={heading}>
     <div className="er-diagram-sidebar-head">
-      <h3 id={heading}>{title}</h3>
+      <h3 id={heading}><UiLabel>{title}</UiLabel></h3>
       <button type="button" className="btn ghost icon" aria-label="Hide diagram sidebar" title="Hide sidebar" onClick={onClose}>✕</button>
     </div>
     <div className="er-diagram-sidebar-body">{children}</div>
@@ -421,7 +422,7 @@ export const ErDiagram = memo(function ErDiagram({ snapshot, selected, svg, cont
         <input className="input" aria-label="Table display name" autoFocus
           value={tableAppearance[settings.key]?.name ?? settingsTable.node.path.name}
           onChange={(event) => updateTable(settings.key, { name: event.target.value })} />
-        <span className="muted">Only changes the name shown in this diagram.</span>
+        <span className="muted"><AppMessage id="erDiagram.onlyChangesTheNameShownInThisDiagram" /></span>
       </label>}
       <div className="er-diagram-settings-color">
         <strong>{settingsTable ? 'Table color' : 'Relationship color'}</strong>
@@ -437,7 +438,7 @@ export const ErDiagram = memo(function ErDiagram({ snapshot, selected, svg, cont
           </label>
           <button type="button" className="btn small" onClick={() => changeSettingsColor(undefined)}>Reset color</button>
         </div>
-        {settingsLink && <span className="muted">The color is shown when the relationship is not highlighted.</span>}
+        {settingsLink && <span className="muted"><AppMessage id="erDiagram.theColorIsShownWhenTheRelationshipIs" /></span>}
       </div>
     </div>}
     {!nodes.length && <div className="er-diagram-empty">{snapshot.objects.some((object) => object.kind === 'table') ? 'Select tables to show their relationships.' : 'No tables found in the scanned locations.'}</div>}

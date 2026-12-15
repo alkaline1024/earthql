@@ -248,6 +248,10 @@ for (const t of TARGETS) {
       const p2 = await runBrowse(conn, { object, filters: [], sort: { column: 'id', dir: 'desc' }, offset: 2, pageSize: 2 }, s.columns);
       expect(p2.rows.map((r) => Number(r[0]))).toEqual([1]);
       expect(p2.hasMore).toBe(false);
+      const multi = await runBrowse(conn, {
+        object, filters: [], sort: { column: 'id', dir: 'desc', then: [{ column: 'name', dir: 'asc' }] }, offset: 0, pageSize: 10,
+      }, s.columns);
+      expect(multi.rows.map((r) => Number(r[0]))).toEqual([3, 2, 1]);
       const f = await runBrowse(conn, { object, filters: [{ column: 'name', op: 'contains', value: 'สวัส' }], offset: 0, pageSize: 10 }, s.columns);
       expect(f.rows.length).toBe(1);
       const n = await runBrowse(conn, { object, filters: [{ column: 'note', op: 'is_null' }], offset: 0, pageSize: 10 }, s.columns);

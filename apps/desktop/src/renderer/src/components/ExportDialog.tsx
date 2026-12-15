@@ -1,3 +1,4 @@
+import { UiLabel, AppMessage } from './LocalizedText';
 import { backgroundTransfer, trackTransfer } from '../background-transfer';
 import { useEffect, useRef, useState } from 'react';
 import type { ExportResult, ExportScope } from '../../../shared/api';
@@ -79,7 +80,7 @@ export function ExportDialog({
     setStopping(false);
     if (outcome.status === 'ok') {
       if (exportSuccessDialog) { setDonePath(outcome.path); setPhase('success'); }
-      else { toast('ok', `Export completed · ${outcome.rows?.toLocaleString() ?? 0} rows`, 'Export'); onClose(); }
+      else { toast('ok', { id: 'notification.exportComplete', values: { count: outcome.rows?.toLocaleString() ?? 0 } }, 'Export'); onClose(); }
     } else {
       if (outcome.status !== 'dialog-cancelled') setResult(outcome);
       setPhase('configure');
@@ -108,44 +109,44 @@ export function ExportDialog({
         <>
           <span className="spacer" />
           <button className="btn" disabled={running} onClick={onClose}>
-            Cancel
+            <UiLabel>Cancel</UiLabel>
           </button>
           <button className="btn primary" disabled={running || !selected?.scope} onClick={() => void run()}>
-            Choose file & export…
+            <UiLabel>Choose file &amp; export…</UiLabel>
           </button>
         </>
       }
     >
       <div className="col">
-        <b>What to export</b>
+        <b><UiLabel>What to export</UiLabel></b>
         {options.map((o) => (
           <label key={o.id} className="check" style={{ alignItems: 'flex-start', opacity: o.scope ? 1 : 0.6 }}>
             <input type="radio" name="scope" checked={choice === o.id} disabled={!o.scope || running} onChange={() => setChoice(o.id)} style={{ marginTop: 3 }} />
             <span>
-              {o.label}
-              {o.detail && <div className="muted small">{o.detail}</div>}
-              {!o.scope && o.unavailable && <div className="small" style={{ color: 'var(--warn)' }}>Not available: {o.unavailable}</div>}
+              <UiLabel>{o.label}</UiLabel>
+              {o.detail && <div className="muted small"><UiLabel>{o.detail}</UiLabel></div>}
+              {!o.scope && o.unavailable && <div className="small" style={{ color: 'var(--warn)' }}><UiLabel>Not available</UiLabel> · <UiLabel>{o.unavailable}</UiLabel></div>}
             </span>
           </label>
         ))}
-        <b style={{ marginTop: 8 }}>Format</b>
+        <b style={{ marginTop: 8 }}><UiLabel>Format</UiLabel></b>
         <div className="row">
-          <span className="muted">Write NULL as</span>
+          <span className="muted"><UiLabel>Write NULL as</UiLabel></span>
           <div className="segmented">
             <button className={nullText === '' ? 'on' : ''} onClick={() => setNullText('')}>
-              empty field
+              <UiLabel>empty field</UiLabel>
             </button>
             <button className={nullText === 'NULL' ? 'on' : ''} onClick={() => setNullText('NULL')}>
               NULL
             </button>
           </div>
         </div>
-        <span className="muted small">Empty strings are always written as "" so they stay distinct from NULL.</span>
+        <span className="muted small"><AppMessage id="exportDialog.emptyStringsAreAlwaysWrittenAsSoThey" /></span>
         <label className="check">
-          <input type="checkbox" checked={bom} onChange={(e) => setBom(e.target.checked)} /> Add UTF-8 BOM (helps Excel show Thai and other Unicode text)
+          <input type="checkbox" checked={bom} onChange={(e) => setBom(e.target.checked)} /> <UiLabel>Add UTF-8 BOM (helps Excel show Thai and other Unicode text)</UiLabel>
         </label>
         {result?.status === 'error' && result.error && <ErrorView error={result.error} />}
-        {result?.status === 'cancelled-by-user' && <div className="muted">Export stopped; the partial file was removed.</div>}
+        {result?.status === 'cancelled-by-user' && <div className="muted"><UiLabel>Export stopped; the partial file was removed.</UiLabel></div>}
       </div>
     </Modal>
   );

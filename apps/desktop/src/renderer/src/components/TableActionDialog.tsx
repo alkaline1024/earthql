@@ -1,3 +1,5 @@
+import { UiLabel, AppMessage } from './LocalizedText';
+import { useAppMessage } from '../app-language';
 import { useState } from 'react';
 import { describePath, type ObjectPath, type WriteResult } from '@earthql/core';
 import { tableActionOptions, type TableAction } from '../../../shared/table-actions';
@@ -7,6 +9,7 @@ import { objectHasUnsavedChanges } from '../unsaved-changes';
 import { ConfirmTarget, ErrorView, Modal, Spinner } from './common';
 
 export function TableActionDialog({ profileId, object, objects, action, onClose }: { profileId: string; object: ObjectPath; objects?: ObjectPath[]; action: TableAction; onClose: () => void }) {
+  const text = useAppMessage();
   const targets = objects ?? [object];
   const multiple = targets.length > 1;
   const [completed, setCompleted] = useState(0);
@@ -58,20 +61,34 @@ export function TableActionDialog({ profileId, object, objects, action, onClose 
         {action === 'clone' ? <>
           <label>Clone name<input className="input" autoFocus value={cloneName} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setCloneName(event.target.value)} style={{ width: '100%', marginTop: 6 }} /></label>
           <label className="check"><input type="checkbox" checked={copyData} onChange={(event) => setCopyData(event.target.checked)} />Duplicate table content</label>
-          <span className="muted small">Copies saved database data. {profile?.driver === 'postgres' ? 'Copies column definitions, indexes and checks; foreign keys and triggers are not copied.' : profile?.driver === 'mssql' || profile?.driver === 'databricks' ? 'Copies columns and data; indexes, keys and triggers are not copied.' : 'Copies columns and indexes; foreign keys and triggers are not copied.'}</span>
+          <span className="muted small">
+            {text('tableActionDialog.copiesSavedDatabaseData')}
+            {profile?.driver === 'postgres' ? text('tableActionDialog.copiesColumnDefinitionsIndexesAndChecksForeignKeys')
+              : profile?.driver === 'mssql' || profile?.driver === 'databricks'
+                ? text('tableActionDialog.copiesColumnsAndDataIndexesKeysAndTriggers')
+                : text('tableActionDialog.copiesColumnsAndIndexesForeignKeysAndTriggers')}
+          </span>
         </> : <>
-          <p style={{ margin: '0 0 8px' }}>{action === 'truncate' ? multiple ? 'Remove every row from the selected tables. Their structure is kept.' : 'Remove every row from this table. The table structure is kept.' : multiple ? 'Permanently remove all selected tables and their data.' : 'Permanently remove this table and its data.'}</p>
+          <p style={{ margin: '0 0 8px' }}>{action === 'truncate'
+            ? multiple ? text('tableActionDialog.removeEveryRowFromTheSelectedTablesTheir')
+              : text('tableActionDialog.removeEveryRowFromThisTableTheTable')
+            : multiple ? text('tableActionDialog.permanentlyRemoveAllSelectedTablesAndTheirData')
+              : text('tableActionDialog.permanentlyRemoveThisTableAndItsData')}</p>
           {action === 'truncate' && (supported.restartIdentity || supported.resetsIdentity) && <div>
             <label className="check"><input type="checkbox" checked={restartIdentity} disabled={!supported.restartIdentity} onChange={(event) => setRestartIdentity(event.target.checked)} />Restart identity</label>
-            <div className="muted small">{supported.resetsIdentity ? 'This database resets identity automatically when truncating.' : 'Reset sequences owned by this table.'}</div>
+            <div className="muted small">{supported.resetsIdentity
+              ? text('tableActionDialog.thisDatabaseResetsIdentityAutomaticallyWhenTruncating')
+              : text('tableActionDialog.resetSequencesOwnedByThisTable')}</div>
           </div>}
           {supported.ignoreForeignKeys && <div>
             <label className="check"><input type="checkbox" checked={ignoreForeignKeys} onChange={(event) => setIgnoreForeignKeys(event.target.checked)} />{action === 'truncate' ? 'Disable foreign key check' : 'Ignore foreign key checks'}</label>
-            <div className="muted small">May leave related rows without a referenced parent. Checks are restored after the operation.</div>
+            <div className="muted small"><AppMessage id="tableActionDialog.mayLeaveRelatedRowsWithoutAReferencedParent" /></div>
           </div>}
           {supported.cascade && <div>
             <label className="check"><input type="checkbox" checked={cascade} onChange={(event) => setCascade(event.target.checked)} />Cascade</label>
-            <div className="muted small">{action === 'truncate' ? 'Also truncate tables that reference this table.' : 'Also drop dependent objects, including referencing constraints.'}</div>
+            <div className="muted small">{action === 'truncate'
+              ? text('tableActionDialog.alsoTruncateTablesThatReferenceThisTable')
+              : text('tableActionDialog.alsoDropDependentObjectsIncludingReferencingConstraints')}</div>
           </div>}
         </>}
       </fieldset>
@@ -79,7 +96,7 @@ export function TableActionDialog({ profileId, object, objects, action, onClose 
       {multiple && (busy || result) && <div className="muted">{completed} of {targets.length} tables completed.{result ? ' Stopped at an error; completed operations remain. Close this dialog and refresh the selection before retrying.' : ''}</div>}
       {result?.error && <ErrorView error={result.error} />}
       <div className="row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
-        <button className="btn" type="button" disabled={busy} onClick={onClose}>Cancel</button>
+        <button className="btn" type="button" disabled={busy} onClick={onClose}><UiLabel>Cancel</UiLabel></button>
         <button className={`btn ${action === 'clone' ? 'primary' : 'danger'}`} type="submit" disabled={busy || blocked || (action === 'clone' && (!cloneName.trim() || cloneName.trim() === object.name))}>{busy ? <Spinner /> : null}{label}</button>
       </div>
     </form>

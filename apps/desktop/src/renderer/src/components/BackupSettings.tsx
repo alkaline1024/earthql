@@ -1,3 +1,4 @@
+import { AppMessage, UiLabel } from './LocalizedText';
 import { useState } from 'react';
 import {
   BACKUP_CATEGORIES, BACKUP_IDS, FILTER_PREFIX,
@@ -61,21 +62,23 @@ export function BackupSettings({ setWorking }: { setWorking: (working: boolean) 
     const all = selected.length === available.length;
     return <div className="col" style={{ gap: 8 }}>
       <button type="button" className="btn small" style={{ alignSelf: 'start' }} disabled={busy} onClick={() => onChange(all ? [] : available)}>
-        {all ? 'Deselect all' : 'Select all'}
+        <UiLabel>{all ? 'Deselect all' : 'Select all'}</UiLabel>
       </button>
       {available.map((id) => <label className="check" key={id}>
         <input type="checkbox" checked={selected.includes(id)} disabled={busy} onChange={(event) => {
           onChange(event.target.checked ? [...selected, id] : selected.filter((item) => item !== id));
         }} />
-        <span><strong>{BACKUP_CATEGORIES[id].label}</strong> <span className="muted small">{BACKUP_CATEGORIES[id].detail}</span></span>
+        <span><strong>{BACKUP_CATEGORIES[id].label}</strong> <span className="muted small">
+          <AppMessage id={`backupSettings.category.${id}`} />
+        </span></span>
       </label>)}
     </div>;
   }
 
   return <div className="col" style={{ gap: 20 }}>
     <section>
-      <h3 className="settings-h">Backup</h3>
-      <p className="muted">Choose what to save in an EarthQL backup file. Passwords and tokens stay in Keychain.</p>
+      <h3 className="settings-h"><UiLabel>Backup</UiLabel></h3>
+      <p className="muted"><AppMessage id="backupSettings.chooseWhatToSaveInAnEarthqlBackup" /></p>
       {choices(BACKUP_IDS, backup, setBackup)}
       <div className="row" style={{ marginTop: 12 }}>
         <button type="button" className="btn primary" disabled={busy || !backup.length} onClick={() => void run(async () => {
@@ -83,27 +86,26 @@ export function BackupSettings({ setWorking }: { setWorking: (working: boolean) 
           if (!name) return;
           setStatus({ error: false, text: `Backup saved as ${name}.` });
           toast('ok', `Backup saved as ${name}.`, 'Export');
-        })}>Save backup…</button>
+        })}><UiLabel>Save backup…</UiLabel></button>
       </div>
     </section>
     <section style={{ borderTop: '1px solid var(--line)', paddingTop: 16 }}>
-      <h3 className="settings-h">Restore</h3>
-      <p className="muted">Open a backup and choose what to restore.</p>
+      <h3 className="settings-h"><UiLabel>Restore</UiLabel></h3>
+      <p className="muted"><AppMessage id="backupSettings.openABackupAndChooseWhatToRestore" /></p>
       <button type="button" className="btn" disabled={busy} onClick={() => void run(async () => {
         const next = await api.backup.open();
         if (!next) return;
         setPreview(next);
         setRestore(BACKUP_IDS.filter((id) => Object.hasOwn(next.settings, id)));
-      })}>{preview ? 'Choose another file…' : 'Open backup…'}</button>
+      })}><UiLabel>{preview ? 'Choose another file…' : 'Open backup…'}</UiLabel></button>
       {preview && <div className="col" style={{ gap: 10, marginTop: 12 }}>
         <div><strong>{preview.fileName}</strong> <span className="muted small">{new Date(preview.createdAt).toLocaleString()}</span></div>
         {choices(BACKUP_IDS.filter((id) => Object.hasOwn(preview.settings, id)), restore, setRestore)}
         <p className="muted small">
-          Existing connections and query entries with matching IDs are kept. Selected bookmarks, groups and preferences
-          replace their saved values. Saved filters replace filters for matching tables. Queries and history need their original connection.
+          <AppMessage id="backupSettings.restoreMergeHelp" />
         </p>
         <div className="row">
-          <button type="button" className="btn" disabled={busy} onClick={() => setPreview(null)}>Cancel</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => setPreview(null)}><UiLabel>Cancel</UiLabel></button>
           <button type="button" className="btn primary" disabled={busy || !restore.length} onClick={() => void run(async () => {
             const values = restore.flatMap((id) => Object.entries(preview.settings[id] ?? {}));
             for (const [key, value] of values) validateSetting(key, value);
@@ -126,11 +128,11 @@ export function BackupSettings({ setWorking }: { setWorking: (working: boolean) 
             catch { toast('error', 'Backup restored. Reopen EarthQL to reload all settings.'); }
             setStatus({ error: false, text });
             toast('ok', text, 'Import');
-          })}>Restore selected</button>
+          })}><UiLabel>Restore selected</UiLabel></button>
         </div>
       </div>}
     </section>
-    {busy && <p role="status" className="muted">Working…</p>}
+    {busy && <p role="status" className="muted"><UiLabel>Working…</UiLabel></p>}
     {status && <p role={status.error ? 'alert' : 'status'}>{status.text}</p>}
   </div>;
 }

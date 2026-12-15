@@ -1,4 +1,54 @@
 {
+  "0.5.0": {
+    "th": {
+      "highlights": [
+        "ใหม่! Ask AI ทำงานบน Mac ด้วย Local AI หลังดาวน์โหลดโมเดล ใช้ Chat ถามตอบ SQL และโครงสร้างตารางแบบต่อเนื่อง หรือใช้โหมด SQL เพื่อร่างคำสั่งอ่านข้อมูล",
+        "ถามให้ AI อธิบาย SQL ในแชทที่ขยายหรือปรับความกว้างได้ ดูคำตอบแบบ Markdown และคัดลอกหรือเปิดบล็อก SQL ในแท็บใหม่เพื่อตรวจสอบก่อนรัน",
+        "ใช้ Edit with AI เพื่อสร้างหรือแก้ SQL ในแท็บปัจจุบัน และ Fix with AI เพื่อเสนอวิธีแก้จากคำสั่งที่ล้มเหลวและข้อความข้อผิดพลาด ตรวจ diff ก่อนใช้ และย้อนการแก้ไขได้ในครั้งเดียว",
+        "พิมพ์ @ เพื่อเลือกตารางและส่งข้อมูลชื่อคอลัมน์ให้ AI หรือแนบภาพรวมของ SQL โครงสร้างตาราง หรือร่างสร้างตารางจากแท็บปัจจุบัน",
+        "ส่งคำถามเข้าคิวระหว่างรอคำตอบ ยกเลิกคำขอ และกลับมาเปิดบทสนทนาที่บันทึกไว้ในเครื่องพร้อมชื่อที่ AI ช่วยตั้งให้ได้",
+        "ตั้งภาษาคำตอบ AI ให้ตรงกับคำถาม หรือเลือกไทยหรืออังกฤษ และเลือกโมเดลจากแชทหรือ Settings → Local AI ซึ่งรองรับการดาวน์โหลดทีละโมเดลหรือทั้งหมด ดูความคืบหน้า ยกเลิก และลบไฟล์โมเดลได้",
+        "รองรับ 5 โมเดลบน Apple Silicon ที่ใช้ macOS 13.3 ขึ้นไป ได้แก่ Qwen2.5-Coder 1.5B (ค่าเริ่มต้น), Qwen3 4B, Gemma 4 E4B, Gemma 4 12B และ Ministral 3 8B Instruct"
+      ],
+      "features": [
+        "เปลี่ยนภาษาของแอปและ release notes ได้ใน Settings → Language รองรับภาษาอังกฤษเป็นค่าเริ่มต้น และภาษาไทย",
+        "ตั้งขนาด ตระกูล และน้ำหนักฟอนต์ของแอปได้ใน Settings → Appearance พร้อมเลือกใช้ฟอนต์ที่ติดตั้งไว้บน Mac",
+        "คัดลอกผลลัพธ์ SQL ได้หลายรูปแบบ คัดลอกข้อความข้อผิดพลาดพร้อมโค้ดและคำแนะนำเมื่อมี และคัดลอกชื่อคอลัมน์จากหัวตารางได้",
+        "คัดลอกแถวระหว่างการเชื่อมต่อ MySQL ด้วย Copy to Connection โดยแอปตรวจโครงสร้างตารางปลายทางก่อนคัดลอก"
+      ],
+      "improvements": [
+        "เรียงข้อมูลตามหลายคอลัมน์จากเมนูหัวตาราง โดยเลือกทิศทางและลำดับความสำคัญของแต่ละคอลัมน์ได้"
+      ],
+      "fixes": [
+        "ตัวกรองที่บันทึกไว้เก็บการเรียงลำดับหลายคอลัมน์ครบเมื่อเปิดกลับมา",
+        "ปรับข้อความและป้ายกำกับในเมนู กล่องแจ้งเตือน และหน้าต่างยืนยันให้ใช้ภาษาที่เลือกได้สอดคล้องกันขึ้น"
+      ]
+    },
+    "en": {
+      "highlights": [
+        "New Ask AI runs on your Mac after a model download. Use Chat to discuss SQL and schema details with follow-up questions, or switch to SQL mode to draft read queries.",
+        "Ask AI to explain SQL in a resizable chat pane that can expand into the editor area. Read Markdown responses, then copy or open SQL code blocks in a new tab for review before running them.",
+        "Use Edit with AI to generate or revise SQL in the current tab, and Fix with AI to propose a repair using the failed statement and error. Review the diff before applying it as one undoable edit.",
+        "Use @ to mention tables and include available column metadata, or attach a snapshot of the current SQL, table structure, or new-table draft.",
+        "Queue requests while the model is answering, cancel requests, and reopen locally saved conversations with AI-generated titles.",
+        "Match the question language or choose Thai or English for AI replies. Switch models in Chat or Settings → Local AI, where you can download one or all models, track progress, cancel downloads, and delete model files.",
+        "Five models are supported on Apple Silicon with macOS 13.3 or later: Qwen2.5-Coder 1.5B (default), Qwen3 4B, Gemma 4 E4B, Gemma 4 12B, and Ministral 3 8B Instruct."
+      ],
+      "features": [
+        "Switch the app and release notes between English (default) and Thai in Settings → Language.",
+        "Customize the app font size, family, and weight in Settings → Appearance, including a font installed on your Mac.",
+        "Copy SQL results in multiple formats, copy error details including codes and hints when available, and copy column names from grid headers.",
+        "Copy rows between MySQL connections with Copy to Connection. EarthQL checks the destination table structure before copying."
+      ],
+      "improvements": [
+        "Sort a data grid by multiple columns from the header menu and choose each column’s sort direction and priority."
+      ],
+      "fixes": [
+        "Saved filters now retain the full multi-column sort when reopened.",
+        "Menu labels, notifications, and confirmation dialogs now follow the selected language more consistently."
+      ]
+    }
+  },
   "0.4.1": {
     "th": {
       "highlights": [

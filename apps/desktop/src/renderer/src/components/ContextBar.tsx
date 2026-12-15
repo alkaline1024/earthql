@@ -1,9 +1,13 @@
+import { localizeUiText } from '../../../shared/ui-labels';
+import { useAppLanguage } from '../app-language';
+import { UiLabel } from './LocalizedText';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { connectionName, profileOf, useApp } from '../store';
 import { DriverIcon, EnvBadge } from './common';
 
 /** Shows, for every tab, which connection (and environment) and which target it works against. */
 export function ContextBar({ profileId, target, kindLabel, children, onConnectionChange, connectionDisabled }: { profileId: string; target: ReactNode; kindLabel?: string; children?: ReactNode; onConnectionChange?: (id: string) => void; connectionDisabled?: boolean }) {
+  const language = useAppLanguage((state) => state.language);
   useApp((s) => s.profiles); // re-render on profile rename
   const p = profileOf(profileId)?.profile;
   const lost = useApp((s) => s.connections[profileId]?.status === 'lost');
@@ -42,7 +46,7 @@ export function ContextBar({ profileId, target, kindLabel, children, onConnectio
               const index = options.indexOf(document.activeElement as HTMLButtonElement);
               options[(index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus();
             }}>
-            <button ref={trigger} type="button" className="ctx-connection-trigger" aria-label={`Query connection: ${connectionName(profileId)}`}
+            <button ref={trigger} type="button" className="ctx-connection-trigger" aria-label={`${localizeUiText(language, 'Query connection')}: ${connectionName(profileId)}`}
               aria-expanded={open} disabled={connectionDisabled} onClick={() => setOpen(!open)}>
               {label}<span aria-hidden="true" className="ctx-connection-chevron" />
             </button>
@@ -77,7 +81,7 @@ export function ContextBar({ profileId, target, kindLabel, children, onConnectio
           <span>⚡︎</span>
           <span className="grow">The connection to {connectionName(profileId)} was lost. Results shown may be out of date.</span>
           <button className="btn small" onClick={() => void connect(profileId)}>
-            Reconnect
+            <UiLabel>Reconnect</UiLabel>
           </button>
         </div>
       )}

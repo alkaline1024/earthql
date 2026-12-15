@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import { useEffect, useState } from 'react';
 import type { UpdateStatus } from '../../../shared/api';
 import { api, errorInfo } from '../api';
@@ -14,13 +15,13 @@ export function UpdateButton() {
     return () => { active = false; off(); };
   }, []);
   useEffect(() => {
-    if (status.available) useApp.getState().addNotification('Update', 'An EarthQL update is available.');
+    if (status.available) useApp.getState().addNotification('Update', { id: 'notification.updateAvailable' });
   }, [status.available]);
   if (!status.available) return null;
   return (
     <div className="update-notice">
       <span className="update-available" role="status">
-        {status.downloadPercent !== null ? `Downloading ${status.downloadPercent}%` : 'Update available'}
+        <UiLabel>{status.downloadPercent !== null ? `Downloading ${status.downloadPercent}%` : 'Update available'}</UiLabel>
       </span>
       <button type="button" className="btn small no-drag update-button" disabled={status.busy || starting}
       title="Download and install the latest EarthQL update"

@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import { useRef, useState, type PointerEvent } from 'react';
 
 type Mode = 'crop' | 'cover';
@@ -82,12 +83,12 @@ export function FeedbackScreenshot({ image, onEdit, onReset, disabled }: {
     <div className="col">
       <div className="row">
         <button className={`btn small${mode === 'crop' ? ' primary' : ''}`} disabled={disabled} aria-pressed={mode === 'crop'}
-          onClick={() => setMode(mode === 'crop' ? null : 'crop')}>Crop</button>
+          onClick={() => setMode(mode === 'crop' ? null : 'crop')}><UiLabel>Crop</UiLabel></button>
         <button className={`btn small${mode === 'cover' ? ' primary' : ''}`} disabled={disabled} aria-pressed={mode === 'cover'}
-          onClick={() => setMode(mode === 'cover' ? null : 'cover')}>Black out area</button>
-        {onReset && <button className="btn small ghost" disabled={disabled} onClick={() => { setMode(null); setFailed(false); onReset(); }}>Reset edits</button>}
+          onClick={() => setMode(mode === 'cover' ? null : 'cover')}><UiLabel>Black out area</UiLabel></button>
+        {onReset && <button className="btn small ghost" disabled={disabled} onClick={() => { setMode(null); setFailed(false); onReset(); }}><UiLabel>Reset edits</UiLabel></button>}
       </div>
-      {mode && <span className="muted small">Drag over the area to {mode === 'crop' ? 'keep' : 'hide'}.</span>}
+      {mode && <span className="muted small"><UiLabel>{mode === 'crop' ? 'Drag over the area to keep.' : 'Drag over the area to hide.'}</UiLabel></span>}
       <div className={`feedback-image${mode ? ' editing' : ''}`} onPointerDown={begin} onPointerMove={move}
         onPointerUp={finish} onPointerCancel={clearGesture} onLostPointerCapture={clearGesture}>
         <img ref={imageRef} src={image} alt="Screenshot to review before sending" draggable={false} />
@@ -95,7 +96,7 @@ export function FeedbackScreenshot({ image, onEdit, onReset, disabled }: {
           left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.w * 100}%`, height: `${region.h * 100}%`,
         }} />}
       </div>
-      {failed && <span role="alert">The image could not be edited. Remove the attachment before sending.</span>}
+      {failed && <span role="alert"><UiLabel>The image could not be edited. Remove the attachment before sending.</UiLabel></span>}
     </div>
   );
 }

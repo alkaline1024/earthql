@@ -1,3 +1,4 @@
+import { nativeMessage, nativeText } from './app-localization';
 import { BrowserWindow, dialog } from 'electron';
 import { hasQueryAlertWrite, makeError } from '@earthql/core';
 import type { SessionManager } from './sessions';
@@ -14,10 +15,10 @@ export async function confirmProductionOperation(sessions: SessionManager, sessi
   } else if (!/prod/i.test(profile.env.name)) return;
   const options = {
     type: 'warning' as const,
-    title: query ? 'Query alert' : 'Production connection',
-    message: `${action} on ${profile.name}?`,
-    detail: `This connection is marked ${profile.env.name}. Verify the target before continuing. SQL may have side effects even when it appears to read data.`,
-    buttons: ['Cancel', 'Continue'],
+    title: nativeText(query ? 'Query alert' : 'Production connection'),
+    message: nativeMessage('connection.confirmAction', { action: nativeText(action), name: profile.name }),
+    detail: nativeMessage('connection.verifyEnvironment', { environment: profile.env.name }),
+    buttons: [nativeText('Cancel'), nativeText('Continue')],
     defaultId: 0,
     cancelId: 0,
     noLink: true,

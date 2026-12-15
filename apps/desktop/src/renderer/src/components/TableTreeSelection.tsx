@@ -1,3 +1,4 @@
+import { UiLabel } from './LocalizedText';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ObjectPath, TreeNode } from '@earthql/core';
 import type { TableAction } from '../../../shared/table-actions';
@@ -8,6 +9,7 @@ import { assignTableGroup, exportTableGroups, importTableGroups, reorderTableGro
 import { parseTableGroupFile, type TableGroupFile } from '../../../shared/table-group-transfer';
 import { TAB_GROUP_COLORS } from '../tab-groups';
 import { TableActionDialog } from './TableActionDialog';
+import { TableCopyDialog } from './TableCopyDialog';
 import { TableExportDialog } from './TableExportDialog';
 import { TableTreeSelectionContext as Context, useTableTreeSelection } from './table-tree-selection-context';
 import { ContextMenuIcon, ContextMenuItem } from './ContextMenuItem';
@@ -24,6 +26,7 @@ export function TableTreeSelection({ profileId, filter, children, renderFooter }
   const [reveal, setReveal] = useState<{ node: TreeNode } | null>(null);
   const [action, setAction] = useState<{ action: TableAction; nodes: TreeNode[] } | null>(null);
   const [exportNodes, setExportNodes] = useState<TreeNode[] | null>(null);
+  const [copyNodes, setCopyNodes] = useState<TreeNode[] | null>(null);
   const activeTabId = useApp((state) => state.activeTabId);
   const groupProfileId = useApp((state) => state.connections[profileId]?.profileId ?? profileId);
   const allGroups = useApp((state) => state.tableGroups);
@@ -153,6 +156,7 @@ export function TableTreeSelection({ profileId, filter, children, renderFooter }
     },
     action: (action, nodes) => setAction({ action, nodes: [...nodes] }),
     export: (nodes) => setExportNodes([...nodes]),
+    copyToConnection: (nodes) => setCopyNodes([...nodes]),
   }}>
     {selected.length > 1 && <div className="tree-selection-count">{selected.length} objects selected</div>}
     <div className="tree" role="tree" aria-label="Tables and views" aria-multiselectable="true" tabIndex={0} ref={tree}
@@ -178,6 +182,7 @@ export function TableTreeSelection({ profileId, filter, children, renderFooter }
     {renderFooter?.(draggedNodes, (node) => setReveal({ node }))}
     {action && <TableActionDialog profileId={profileId} object={action.nodes[0].path as ObjectPath} objects={action.nodes.map((node) => node.path as ObjectPath)} action={action.action} onClose={() => setAction(null)} />}
     {exportNodes && <TableExportDialog profileId={profileId} object={exportNodes[0].path as ObjectPath} selectedObjects={exportNodes.map((node) => node.path as ObjectPath)} views={exportNodes.filter((node) => node.kind === 'view').map((node) => node.path as ObjectPath)} onClose={() => setExportNodes(null)} />}
+    {copyNodes && <TableCopyDialog sourceId={profileId} nodes={copyNodes} onClose={() => setCopyNodes(null)} />}
     {groupEditor && <Modal title={groupEditor.id ? 'Edit Group' : 'New Group'} narrow onClose={() => setGroupEditor(null)}>
       <form onSubmit={(event) => {
         event.preventDefault();
@@ -202,7 +207,7 @@ export function TableTreeSelection({ profileId, filter, children, renderFooter }
           else setGroupError('Sidebar table groups could not be saved.');
         } catch (error) { setGroupError(errorInfo(error).message); }
       }}>
-        <label>Group name<input className="input" style={{ width: '100%', marginTop: 6 }} autoFocus value={groupEditor.name}
+        <label><UiLabel>Group name</UiLabel><input className="input" style={{ width: '100%', marginTop: 6 }} autoFocus value={groupEditor.name}
           onChange={(event) => setGroupEditor({ ...groupEditor, name: event.target.value })} /></label>
         <div className="row" role="radiogroup" aria-label="Group color" style={{ gap: 6, marginTop: 12 }}>
           {TAB_GROUP_COLORS.map((color) => <button key={color} type="button" role="radio" aria-label={color}
@@ -211,10 +216,10 @@ export function TableTreeSelection({ profileId, filter, children, renderFooter }
           <input type="color" aria-label="Custom group color" value={groupEditor.color}
             onChange={(event) => setGroupEditor({ ...groupEditor, color: event.target.value })} />
         </div>
-        {groupError && <p role="alert" className="err">{groupError}</p>}
+        {groupError && <p role="alert" className="err"><UiLabel>{groupError}</UiLabel></p>}
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-          <button type="button" className="btn" onClick={() => setGroupEditor(null)}>Cancel</button>
-          <button type="submit" className="btn primary">Save</button>
+          <button type="button" className="btn" onClick={() => setGroupEditor(null)}><UiLabel>Cancel</UiLabel></button>
+          <button type="submit" className="btn primary"><UiLabel>Save</UiLabel></button>
         </div>
       </form>
     </Modal>}
@@ -230,7 +235,7 @@ export function TableTreeSelection({ profileId, filter, children, renderFooter }
           {importState.missing.length > 0 && <p role="status" style={{ maxHeight: 120, overflow: 'auto', overflowWrap: 'anywhere' }}>
             Unmatched names (skipped): {importState.missing.join(', ')}
           </p>}
-          {!importState.matched && <p role="alert">No names matched. Imported groups will be empty.</p>}
+          {!importState.matched && <p role="alert"><UiLabel>No names matched. Imported groups will be empty.</UiLabel></p>}
           <label className="row">
             <input type="checkbox" checked={importState.replace}
               onChange={(event) => setImportState({ ...importState, replace: event.target.checked })} />
@@ -238,11 +243,11 @@ export function TableTreeSelection({ profileId, filter, children, renderFooter }
           </label>
           <p className="muted">{importState.replace ? 'Other databases/schemas are unchanged.' : 'Groups are appended; matching objects move out of existing groups.'} Database objects are never changed.</p>
         </>}
-        {importState.error && <p role="alert" className="err">{importState.error}</p>}
+        {importState.error && <p role="alert" className="err"><UiLabel>{importState.error}</UiLabel></p>}
       </>}
       <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-        <button type="button" className="btn" onClick={closeImport}>Cancel</button>
-        {!importState.busy && <button type="button" className="btn" onClick={() => { void importGroups(importState.container); }}>Choose File…</button>}
+        <button type="button" className="btn" onClick={closeImport}><UiLabel>Cancel</UiLabel></button>
+        {!importState.busy && <button type="button" className="btn" onClick={() => { void importGroups(importState.container); }}><UiLabel>Choose File…</UiLabel></button>}
         <button type="button" className="btn primary" disabled={importState.busy || !importState.file}
           onClick={() => {
             if (!importState.file) return;
@@ -258,7 +263,7 @@ export function TableTreeSelection({ profileId, filter, children, renderFooter }
               state.toast('ok', `${importState.file.groups.length} groups imported; ${result.matched} tables/views matched, ${result.missing.length} names skipped.`);
               closeImport();
             } catch (error) { setImportState({ ...importState, error: errorInfo(error).message }); }
-          }}>Import</button>
+          }}><UiLabel>Import</UiLabel></button>
       </div>
     </Modal>}
   </Context.Provider>;
