@@ -5,8 +5,12 @@ import { FEEDBACK_MAX_DESCRIPTION, FEEDBACK_MAX_TITLE, type FeedbackKind, type F
 import { api, errorInfo, uid } from '../api';
 import { ErrorView, Modal, Spinner } from './common';
 import { FeedbackScreenshot } from './FeedbackScreenshot';
+import { TextEditor } from './TextEditor';
+import { useAppLanguage } from '../app-language';
+import { localizeUiText } from '../../../shared/ui-labels';
 
 export function FeedbackDialog({ screenshot, onClose }: { screenshot: string | null; onClose: () => void }) {
+  const language = useAppLanguage((state) => state.language);
   const [id] = useState(uid);
   const [kind, setKind] = useState<FeedbackKind>('bug');
   const [title, setTitle] = useState('');
@@ -114,7 +118,7 @@ export function FeedbackDialog({ screenshot, onClose }: { screenshot: string | n
                 <input className="input" value={title} maxLength={FEEDBACK_MAX_TITLE} disabled={pending} onChange={(e) => setTitle(e.target.value)} />
               </label>
               <label className="col"><UiLabel>Description (optional)</UiLabel>
-                <textarea className="input" value={description} rows={4} maxLength={FEEDBACK_MAX_DESCRIPTION} disabled={pending} onChange={(e) => setDescription(e.target.value)} />
+                <TextEditor className="textarea feedback-description" value={description} rows={4} label={localizeUiText(language, 'Description (optional)')} maxLength={FEEDBACK_MAX_DESCRIPTION} disabled={pending} onChange={setDescription} />
               </label>
               {image ? (
                 <>

@@ -6,6 +6,8 @@ import {
 } from '../../../shared/app-backup';
 import { api, errorInfo } from '../api';
 import { parseConnectionGroups } from '../connection-groups';
+import { COLUMN_SUGGESTIONS_KEY, parseColumnSuggestions } from '../../../shared/column-suggestions';
+import { reloadColumnSuggestions } from '../column-suggestions';
 import { parseSavedFilters } from '../saved-filters';
 import { reloadBackupSettings, useApp } from '../store';
 import { parseTableFavorites } from '../table-favorites';
@@ -27,6 +29,7 @@ function capture(ids: BackupCategory[]): Settings {
 }
 
 function validateSetting(key: string, value: string | null) {
+  if (key === COLUMN_SUGGESTIONS_KEY) parseColumnSuggestions(value);
   if (key.startsWith(FILTER_PREFIX)) parseSavedFilters(value);
   if (key === 'earthql.connectionGroups') parseConnectionGroups(value);
   if (key === 'earthql.tableGroups') parseTableGroups(value);
@@ -124,7 +127,7 @@ export function BackupSettings({ setWorking }: { setWorking: (working: boolean) 
             const text = missingProfiles
               ? `Backup restored. Queries or history for ${missingProfiles} missing connection(s) were skipped.`
               : 'Backup restored.';
-            try { await reloadBackupSettings(); }
+            try { reloadColumnSuggestions(); await reloadBackupSettings(); }
             catch { toast('error', 'Backup restored. Reopen EarthQL to reload all settings.'); }
             setStatus({ error: false, text });
             toast('ok', text, 'Import');

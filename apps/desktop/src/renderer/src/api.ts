@@ -88,6 +88,8 @@ export const api: EarthQLApi = {
   },
   data: {
     browse: (id, req) => call('data:browse', id, req),
+    distinctColumnCount: (id, object, column) => call('data:distinctColumnCount', id, object, column),
+    distinctColumnValues: (id, object, column, limit) => call('data:distinctColumnValues', id, object, column, limit),
     previewBrowse: (id, req) => call('data:previewBrowse', id, req),
   },
   query: {
@@ -127,7 +129,7 @@ export const api: EarthQLApi = {
   tableFiles: {
     export: (id, profileId, items, options) => call('tableFiles:export', id, profileId, items, options),
     read: (profileId, object, format, options) => call('tableFiles:read', profileId, object, format, options),
-    import: (token, mapping, emptyAsNull) => call('tableFiles:import', token, mapping, emptyAsNull),
+    import: (token, mapping, emptyAsNull, options) => call('tableFiles:import', token, mapping, emptyAsNull, options),
     release: (token) => call('tableFiles:release', token),
     cancel: (id) => call('tableFiles:cancel', id),
   },

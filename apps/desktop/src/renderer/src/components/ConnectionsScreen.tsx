@@ -1,3 +1,4 @@
+import { TextEditor } from './TextEditor';
 import { AppMessage, UiLabel } from './LocalizedText';
 import { useAppMessage } from '../app-language';
 import { MaterialIcon } from './MaterialIcon';
@@ -1063,12 +1064,13 @@ function ProfileEditor({
             {p.tls.mode === 'verify' && (
               <>
                 <span className="lbl"><UiLabel>CA certificate</UiLabel></span>
-                <textarea
+                <TextEditor
                   className="textarea"
+                  label="CA certificate"
                   rows={4}
                   placeholder={text('connectionsScreen.optionalPemBeginCertificateLeaveEmptyToUse')}
                   value={p.tls.caCert ?? ''}
-                  onChange={(e) => set('tls', { ...p.tls, caCert: e.target.value })}
+                  onChange={(caCert) => set('tls', { ...p.tls, caCert })}
                 />
                 <span className="lbl">Server name</span>
                 <input className="input mono" placeholder={text('connectionsScreen.optionalOverrideForCertificateHostName')} value={p.tls.serverName ?? ''} onChange={(e) => set('tls', { ...p.tls, serverName: e.target.value })} />

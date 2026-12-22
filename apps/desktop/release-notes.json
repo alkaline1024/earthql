@@ -1,4 +1,58 @@
 {
+  "0.6.0": {
+    "th": {
+      "highlights": [
+        "รองรับ Multi-Cursor แบบ VS Code ใน SQL Editor, TextEditor และช่องข้อความหลายบรรทัด รวมถึง Ask AI และตัวแก้ไขข้อมูล ใช้ ⌘D เลือกคำหรือข้อความที่ตรงกันทีละตำแหน่ง และ ⌘⇧L เลือกทุกตำแหน่งพร้อมกัน",
+        "เพิ่มเคอร์เซอร์ด้านบนหรือล่างด้วย ⌘⌥↑ / ⌘⌥↓ และที่ท้ายบรรทัดด้วย ⌥⇧I รองรับ ⌥-คลิก, ⌥⇧-ลากเลือกแบบคอลัมน์, ย้อนหรือทำซ้ำการเลือกด้วย ⌘U / ⌘⇧U และกลับเป็นเคอร์เซอร์เดียวด้วย ⎋",
+        "สร้าง Column Suggestions เองได้ใน Settings หรือจากค่าที่คลิกขวาในเซลล์ ดึงค่าที่ไม่ซ้ำจากตารางมาเป็นคำแนะนำได้ และใช้คำแนะนำจากชื่อคอลัมน์เดียวกันข้ามการเชื่อมต่อได้ทั้งใน Filter และ SQL Editor",
+        "ปรับปรุง Import และ Export ตารางครั้งใหญ่ รองรับนำเข้า CSV และ JSON ไปยังตารางใหม่โดยตรวจชนิดข้อมูลอัตโนมัติหรือใช้ Text ทั้งหมด พร้อมเลือกชื่อและชนิดคอลัมน์ก่อนนำเข้า"
+      ],
+      "features": [
+        "เพิ่ม Copy name ในเมนูคลิกขวาที่หัวคอลัมน์ เพื่อคัดลอกชื่อคอลัมน์ได้ทันทีแม้ตารางไม่มีแถว",
+        "เปิด Filter จากไอคอนบนหัวตารางที่มี Column Suggestions ได้ เลือกคำแนะนำด้วย ↑ / ↓ และยืนยันด้วย ⇥ หรือ ↵ รองรับการกรอกหลายค่าใน IN",
+        "เลือกเฉพาะคอลัมน์ที่ต้องการ Export และแยกหนึ่งไฟล์ต่อตารางในโฟลเดอร์ได้ สำหรับ Excel เลือกแยก Workbook หรือรวมหลาย Worksheet และเลือกว่าจะส่งออกหัวคอลัมน์หรือไม่",
+        "นำเข้า CSV ด้วยตัวคั่น อักขระครอบข้อความ การเข้ารหัสภาษาไทยและภาษาอื่น จุดทศนิยม และรูปแบบ NULL ที่กำหนดเอง พร้อมกลยุทธ์จับคู่คอลัมน์ตามชื่อหรือลำดับ",
+        "เพิ่มตัวเลือกหยุดเมื่อพบข้อผิดพลาด หรืออัปเดตแถวที่ซ้ำสำหรับ MySQL และ PostgreSQL รวมถึง Replace สำหรับ MySQL และตัวเลือกข้ามข้อผิดพลาด SQL ที่ยืนยันได้พร้อมรายงานคำสั่งที่ล้มเหลว"
+      ],
+      "improvements": [
+        "แสดงลูกศร Foreign Key เพียงปุ่มเดียวต่อเซลล์ เมื่อมีหลายความสัมพันธ์ให้เลือกปลายทางจากเมนู และเปิดปลายทางโดยตรงเมื่อมีเพียงรายการเดียว",
+        "รวม Column Suggestions ในข้อมูลสำรองของแอปเพื่อเก็บและเรียกคืนคำแนะนำที่ตั้งไว้",
+        "ปรับปรุงความเข้ากันได้กับไฟล์ CSV, JSON และ MySQL SQL Dump จาก TablePlus รวมถึงการตั้งค่าเฉพาะ Session ของ MySQL และข้อมูล Binary",
+        "เพิ่มตัวเลือกตัวคั่น อักขระครอบข้อความ และรูปแบบขึ้นบรรทัดใหม่ในการ Export CSV"
+      ],
+      "fixes": [
+        "รักษาความแม่นยำของตัวเลขขนาดใหญ่และข้อมูล Binary ระหว่างนำเข้าและส่งออก รวมถึงแยก SQL NULL ออกจากข้อความว่างและข้อความ NULL",
+        "ปรับการอ่าน SQL Dump และการรายงานความล้มเหลวให้แม่นยำขึ้น โดยการตั้งค่า Session ของ MySQL ทำงานบนการเชื่อมต่อที่แยกออกมา",
+        "ปรับการจัดการโฟกัสและคีย์ลัดในตารางและ TextEditor ให้ ⌘D เลือกข้อความหรือทำซ้ำแถวได้ตามตำแหน่งที่ใช้งาน"
+      ]
+    },
+    "en": {
+      "highlights": [
+        "VS Code-style multi-cursor editing in SQL Editor, TextEditor, and multiline text inputs, including Ask AI and data editors. Press ⌘D to select the next occurrence of a word or selection, and ⌘⇧L to select all matching occurrences.",
+        "Add cursors above or below with ⌘⌥↑ / ⌘⌥↓, or at selected line ends with ⌥⇧I. Use ⌥-click, ⌥⇧-drag for rectangular selection, ⌘U / ⌘⇧U to undo or redo selections, and ⎋ to return to one cursor.",
+        "Create your own Column Suggestions in Settings or from a right-clicked cell value. Load distinct values from a table and reuse suggestions by column name across connections in filters and SQL Editor.",
+        "A major table import and export update. Import CSV and JSON into a new table with automatic type detection or all-text columns, and customize its name and column types before importing."
+      ],
+      "features": [
+        "Use Copy name from a column header’s context menu to copy its name, including when the table has no rows.",
+        "Open filters from the suggestion icon on configured column headers. Navigate suggestions with ↑ / ↓, accept with ⇥ or ↵, and complete multiple values in IN filters.",
+        "Choose individual export columns and save one file per table in a folder. For Excel, choose separate workbooks or multiple worksheets, with optional column headers.",
+        "Customize CSV imports with delimiters, quote characters, Thai and other text encodings, decimal separators, and NULL handling. Match columns by name or position.",
+        "Choose to stop on errors or update duplicate rows for MySQL and PostgreSQL, or replace rows for MySQL. SQL imports can continue past definite statement errors and report failed statements."
+      ],
+      "improvements": [
+        "Show a single foreign-key arrow in each cell. Open a single reference directly or choose a destination from a menu when several relationships exist.",
+        "Include Column Suggestions in app backups so your saved suggestions can be restored.",
+        "Improved compatibility with TablePlus CSV, JSON, and MySQL SQL dumps, including MySQL session settings and binary values.",
+        "Customize CSV export delimiters, quote characters, and line endings."
+      ],
+      "fixes": [
+        "Preserve large numeric values and binary data during import and export, and distinguish SQL NULL from empty text and the literal text NULL.",
+        "Improved SQL dump parsing and error reporting, with MySQL session settings executed on an isolated connection.",
+        "Improved focus and shortcut handling in grids and TextEditor so ⌘D selects text occurrences or duplicates rows according to the active context."
+      ]
+    }
+  },
   "0.5.0": {
     "th": {
       "highlights": [

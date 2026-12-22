@@ -156,13 +156,16 @@ export interface TableExportItem {
   data: boolean;
   structure: boolean;
   drop: boolean;
+  columns?: string[];
 }
 export interface TableExportOptions {
   format: TableFileFormat;
   suggestedName: string;
   delimiter: string;
   quote: 'needed' | 'all';
-  lineBreak: '\n' | '\r\n';
+  quoteCharacter?: string;
+  separateFiles?: boolean;
+  lineBreak: '\n' | '\r\n' | '\r';
   decimal: '.' | ',';
   headers: boolean;
   nullToEmpty: boolean;
@@ -171,9 +174,22 @@ export interface TableExportOptions {
   gzip: boolean;
 }
 export type TableImportFormat = 'csv' | 'json' | 'sql';
+export interface TableImportOptions {
+  delimiter: string;
+  headers: boolean;
+  quoteCharacter?: string;
+  encoding?: string;
+  createNew?: 'infer' | 'text';
+  decimal?: '.' | ',';
+  csvNulls?: 'both' | 'empty' | 'literal' | 'none';
+}
+export type TableImportInsertMode = 'stop' | 'update' | 'replace';
+export interface TableImportExecutionOptions { insertMode?: TableImportInsertMode; ignoreSqlErrors?: boolean; createColumnTypes?: Record<string, string>; newTableName?: string }
+export type TableImportMatch = 'name-order' | 'name' | 'order' | 'name-insensitive' | 'name-order-insensitive';
 export interface TableImportPreview {
   token: string;
   fileName: string;
+  newTable?: ObjectPath;
   columns: string[];
   sample: (string | null)[][];
   rows: number;
@@ -188,6 +204,9 @@ export interface TableImportResult {
   status: 'ok' | 'error' | 'outcome_unknown' | 'cancelled';
   rows: number;
   statements?: number;
+  createdTable?: ObjectPath;
+  failedStatements?: number;
+  failures?: { statement: number; error: ErrorInfo }[];
   error?: ErrorInfo;
 }
 
@@ -264,6 +283,8 @@ export interface EarthQLApi {
   };
   data: {
     browse(profileId: string, req: BrowseRequest): Promise<BrowseResult>;
+    distinctColumnCount(profileId: string, object: ObjectPath, column: string): Promise<string>;
+    distinctColumnValues(profileId: string, object: ObjectPath, column: string, limit: number): Promise<string[]>;
     previewBrowse(profileId: string, req: BrowseRequest): Promise<BuiltStatement>;
   };
   query: {
@@ -311,8 +332,8 @@ export interface EarthQLApi {
   };
   tableFiles: {
     export(exportId: string, profileId: string, items: TableExportItem[], options: TableExportOptions): Promise<ExportResult>;
-    read(profileId: string, object: ObjectPath, format: TableImportFormat, options: { delimiter: string; headers: boolean }): Promise<TableImportPreview | null>;
-    import(token: string, mapping: Record<string, string>, emptyAsNull: boolean): Promise<TableImportResult>;
+    read(profileId: string, object: ObjectPath, format: TableImportFormat, options: TableImportOptions): Promise<TableImportPreview | null>;
+    import(token: string, mapping: Record<string, string>, emptyAsNull: boolean, options?: TableImportExecutionOptions): Promise<TableImportResult>;
     release(token: string): Promise<void>;
     cancel(id: string): Promise<void>;
   };

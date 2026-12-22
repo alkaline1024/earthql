@@ -1,0 +1,42 @@
+[
+  {
+    "id": 9223372036854775807,
+    "label": "ไทย 😀",
+    "details": "line 1\nline 2, \"quoted\" and O'Brien",
+    "amount": 12345678901234567890.123456789012345678,
+    "happened": "2026-12-22 12:34:56.123456",
+    "payload": "X'00ff414243'",
+    "document": "{\"id\": 9223372036854775807, \"name\": \"ไทย\"}",
+    "active": 1
+  },
+  {
+    "id": 9223372036854775808,
+    "label": "",
+    "details": "NULL",
+    "amount": -0.000000000000000001,
+    "happened": "2000-01-01 00:00:00.000001",
+    "payload": "",
+    "document": "{\"empty\": \"\"}",
+    "active": 0
+  },
+  {
+    "id": 9223372036854775809,
+    "label": "NULL",
+    "details": null,
+    "amount": null,
+    "happened": null,
+    "payload": null,
+    "document": null,
+    "active": null
+  },
+  {
+    "id": 9223372036854775810,
+    "label": null,
+    "details": "",
+    "amount": 0.000000000000000000,
+    "happened": "2024-02-29 23:59:59.999999",
+    "payload": "X'abcd'",
+    "document": "[1, \"a\"]",
+    "active": 1
+  }
+]

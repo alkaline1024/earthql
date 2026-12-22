@@ -137,6 +137,19 @@ describe('staging new grid rows', () => {
     expect(html).toContain(`class="modern-glyph" d="${materialSymbolPaths.arrowRight.rounded}"`);
   });
 
+  it('renders just one arrow for multiple foreign keys and none for a cell without references', () => {
+    const html = renderToStaticMarkup(createElement(DataGrid, {
+      columns: [{ name: 'owner_id', type: 'int', kind: 'number' }], rows: [[7], [null]], expandRows: true,
+      cellLinks: (row) => row === 0 ? [
+        { label: 'Open owners · id = 7', open: vi.fn() },
+        { label: 'Open customers · owner_id = 7', open: vi.fn() },
+      ] : [],
+    }));
+    expect(html.match(/class="grid-foreign-link"/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Open foreign key references"');
+    expect(html).toContain('aria-haspopup="menu"');
+  });
+
   it('stages persisted deletions, supersedes their edits, and only removes unsaved insert rows', () => {
     const key = [{ column: 'id', value: '1' }];
     const id = gridRowId(key);

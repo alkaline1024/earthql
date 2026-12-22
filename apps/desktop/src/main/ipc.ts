@@ -75,8 +75,11 @@ export function registerIpc(sessions: SessionManager): void {
 
   handle('files:reveal', null, async (file: string) => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('Invalid file path.');
-    await fs.access(file);
-    shell.showItemInFolder(file);
+    const info = await fs.stat(file);
+    if (info.isDirectory()) {
+      const error = await shell.openPath(file);
+      if (error) throw new Error(error);
+    } else shell.showItemInFolder(file);
   });
 
   handle('diagram:savePng', null, saveDiagramPng);
@@ -217,6 +220,8 @@ export function registerIpc(sessions: SessionManager): void {
   handle('meta:privileges', 0, (profileId: string, object) => sessions.get(profileId).conn.getPrivileges(object as any));
   handle('meta:completion', 0, (profileId: string, ctx) => sessions.get(profileId).conn.completionSchema(ctx as any));
   handle('data:browse', 0, (profileId: string, req) => sessions.browse(profileId, req as any));
+  handle('data:distinctColumnCount', 0, (profileId: string, object: ObjectPath, column: string) => sessions.distinctColumnCount(profileId, object, column));
+  handle('data:distinctColumnValues', 0, (profileId: string, object: ObjectPath, column: string, limit: number) => sessions.distinctColumnValues(profileId, object, column, limit));
   handle('data:previewBrowse', 0, (profileId: string, req: BrowseRequest) => sessions.previewBrowse(profileId, req));
   handle('write:saveGrid', 0, async (profileId: string, object: ObjectPath, changes: GridChanges) => {
     await confirmProductionOperation(sessions, profileId, 'Save table changes');
@@ -311,10 +316,10 @@ export function registerIpc(sessions: SessionManager): void {
     (targetId) => confirmProductionOperation(sessions, targetId, 'Copy data into tables')));
   handle('tableFiles:export', 1, (id: string, profileId: string, items, options) => exportTables(sessions, id, profileId, items as any, options as any));
   handle('tableFiles:read', 0, (profileId: string, object, format, options) => readTableImport(sessions, profileId, object as any, format as any, options as any));
-  handle('tableFiles:import', null, async (token: string, mapping, emptyAsNull: boolean) => {
+  handle('tableFiles:import', null, async (token: string, mapping, emptyAsNull: boolean, options) => {
     const target = tableImportTarget(token);
     await confirmProductionOperation(sessions, target.profileId, 'Import data or SQL');
-    return importTable(sessions, token, mapping as any, emptyAsNull);
+    return importTable(sessions, token, mapping as any, emptyAsNull, options as any);
   });
   handle('tableFiles:release', null, (token: string) => releaseTableImport(token));
   handle('tableFiles:cancel', null, (id: string) => cancelTableFileJob(id));

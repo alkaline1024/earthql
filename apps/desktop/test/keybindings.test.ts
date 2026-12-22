@@ -40,13 +40,18 @@ describe('shortcut registry', () => {
     }
   });
 
-  it('never defaults two shortcuts to the same keys', () => {
-    const seen = new Map<string, string>();
+  it('never defaults two shortcuts in overlapping focus contexts to the same keys', () => {
     for (const def of SHORTCUTS.filter((d) => d.accelerator)) {
-      const accel = normalizeAccelerator(def.accelerator!)!;
-      expect(seen.get(accel), `${def.id} duplicates ${seen.get(accel)}`).toBeUndefined();
-      seen.set(accel, def.id);
+      expect(findConflict(def.id, def.accelerator!, {}), def.id).toBeUndefined();
     }
+  });
+
+  it('shares command D between text editors and grid row duplication', () => {
+    const next = shortcutDef('editor-select-next-occurrence')!;
+    const duplicate = shortcutDef('grid-duplicate-rows')!;
+    expect(next.accelerator).toBe(duplicate.accelerator);
+    expect(findConflict(duplicate.id, duplicate.accelerator!, {})).toBeUndefined();
+    expect(findConflict('new-sql-tab', next.accelerator!, {})?.id).toBe(next.id);
   });
 
   it('only rebinds shortcuts that are not built in', () => {
@@ -210,6 +215,7 @@ describe('overrides', () => {
         cancel: 42,
       }),
     ).toEqual({ 'close-tab': 'CmdOrCtrl+Alt+W', 'new-sql-tab': null });
+    expect(sanitizeOverrides({ 'new-sql-tab': 'CmdOrCtrl+D', 'grid-duplicate-rows': 'CmdOrCtrl+Shift+L' })).toEqual({});
     expect(sanitizeOverrides('nope')).toEqual({});
     expect(sanitizeOverrides(null)).toEqual({});
     expect(sanitizeOverrides([])).toEqual({});

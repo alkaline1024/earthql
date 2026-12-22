@@ -38,6 +38,9 @@ import { appendGridUndo, gridChangesForSave, gridDraftRowCount, insertCell, newG
 import { parseSavedFilters, savedFiltersKey, type SavedFilter } from '../saved-filters';
 import { noteError, profileOf, useApp, type GridDraft } from '../store';
 import { GridChangeList } from './GridChangeList';
+import { useColumnSuggestions } from '../column-suggestions';
+import { suggestionsFor } from '../../../shared/column-suggestions';
+import { ColumnSuggestionDialog, SuggestionFilterInput } from './ColumnSuggestions';
 import { DataGrid, type GridChoice, type GridEditing, type TableGridActions } from './DataGrid';
 import { ContextBar } from './ContextBar';
 import { ErrorView, Modal, Spinner, StateView, formatDuration, plural } from './common';
@@ -333,6 +336,8 @@ function DataView({
   const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
   const [savedFiltersError, setSavedFiltersError] = useState(false);
   const [selectedFilter, setSelectedFilter] = useState('');
+  const columnSuggestions = useColumnSuggestions((state) => state.records);
+  const [suggestionColumn, setSuggestionColumn] = useState<{ column: string; row?: number }>();
   const [filterName, setFilterName] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState(100);
@@ -542,7 +547,7 @@ function DataView({
 
   const depth = !draft && undoProgress.current?.draft ? 0 : undoProgress.current?.previousDrafts.length ?? 0;
   const nextUndo = undoHistory[depth];
-  const historyAvailable = !showChanges && !showSql && !showExport && !importFormat && filterName === null;
+  const historyAvailable = !showChanges && !showSql && !showExport && !importFormat && filterName === null && suggestionColumn === undefined;
   const canUndo = !!nextUndo && (!draft || draft === undoProgress.current?.draft) && historyAvailable &&
     (!(nextUndo.updates.length || nextUndo.deletes?.length) || !!editable) &&
     (!nextUndo.inserts.length || !insertBlocked);
@@ -974,6 +979,15 @@ function DataView({
           deletes: Object.values(draft.deletes ?? {}),
         }} />
       </Modal>}
+      {suggestionColumn !== undefined && <ColumnSuggestionDialog key={suggestionColumn.column} column={suggestionColumn.column} source={{ profileId, object }}
+        pickLabel={suggestionColumn.row === undefined ? 'Filter' : 'Use value'} onClose={() => setSuggestionColumn(undefined)} onFilter={(value) => {
+          if (suggestionColumn.row === undefined) onQuickFilter(suggestionColumn.column, '=', value);
+          else {
+            const index = suggestionColumn.row;
+            setDraftFilters((current) => current.map((filter, row) => row === index ? { ...filter, value } : filter));
+            setFocusFilter({ index });
+          }
+        }} />}
       {filterName !== null && <Modal title="Save filters" narrow onClose={() => setFilterName(null)}>
         <form onSubmit={(event) => {
           event.preventDefault();
@@ -1060,21 +1074,24 @@ function DataView({
                     </select>
                     {meta?.needsValue && (
                       <>
-                        <input
+                        <SuggestionFilterInput
+                          column={f.column}
+                          multiple={f.op === 'in' || f.op === 'not_in'}
                           className="input mono filter-val"
                           value={f.value ?? ''}
                           placeholder={meta.second ? 'from' : (meta.placeholder ?? 'value')}
-                          onChange={(e) => upd({ value: e.target.value })}
+                          onChange={(value) => upd({ value })}
                           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) applyRow(i); }}
                         />
                         {meta.second && (
                           <>
                             <span className="muted small">and</span>
-                            <input
+                            <SuggestionFilterInput
+                              column={f.column}
                               className="input mono filter-val"
                               value={f.value2 ?? ''}
                               placeholder={text('tableTab.to')}
-                              onChange={(e) => upd({ value2: e.target.value })}
+                              onChange={(value2) => upd({ value2 })}
                               onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) applyRow(i); }}
                             />
                           </>
@@ -1083,6 +1100,7 @@ function DataView({
                     )}
                   </>
                 )}
+                {!raw && f.column && meta?.needsValue && <button className="btn small" title="Manage column suggestions" aria-label="Manage column suggestions" onClick={() => setSuggestionColumn({ column: f.column, row: i })}>⋯</button>}
                 <button
                   className={`btn small filter-apply${isApplied(f) ? ' applied' : ''}`}
                   aria-pressed={isApplied(f)}
@@ -1157,6 +1175,9 @@ function DataView({
             onSort={toggleSort}
             onSetSort={(next) => { setOffset(0); setSort(next); }}
             onFilterColumn={structure ? filterColumn : undefined}
+            onColumnSuggestions={(column) => setSuggestionColumn({ column })}
+            enableCellSuggestions
+            hasColumnSuggestions={(column) => suggestionsFor(columnSuggestions, column).length > 0}
             rowOffset={result.offset}
             emptyText={filters.length ? 'No rows match the filter.' : offset > 0 ? 'No rows on this page.' : 'This table has no rows.'}
             onRefresh={() => void useApp.getState().refreshTab(tabId)}

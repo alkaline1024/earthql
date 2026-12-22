@@ -2,10 +2,12 @@ import { open } from 'node:fs/promises';
 import { createGunzip } from 'node:zlib';
 import { makeError, scanSqlChunk, stripComments, type DriverId } from '@earthql/core';
 
+import { importDecoder } from './table-file-formats';
+
 const MAX_STATEMENT_BYTES = 64 * 1024 * 1024;
 const SCAN_CHUNK = 128 * 1024;
 
-export async function* readSqlDump(file: string, gzipExtension: boolean, driver: DriverId, onText?: (text: string) => void): AsyncGenerator<string> {
+export async function* readSqlDump(file: string, gzipExtension: boolean, driver: DriverId, onText?: (text: string) => void, encoding?: string): AsyncGenerator<string> {
   const handle = await open(file, 'r');
   try {
     const magic = Buffer.alloc(2);
@@ -18,18 +20,18 @@ export async function* readSqlDump(file: string, gzipExtension: boolean, driver:
       input.pipe(inflate);
     }
     const stream = inflate ?? input;
-    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const decoder = importDecoder(encoding);
     let pending = '';
     let startsLine = true;
     let nextScan = SCAN_CHUNK;
 
     function decode(chunk?: Buffer): string {
       try { return decoder.decode(chunk, { stream: chunk !== undefined }); }
-      catch { throw makeError('config', 'The file is not valid UTF-8. Save it as UTF-8 before importing.'); }
+      catch { throw makeError('config', 'The file could not be decoded with the selected encoding.'); }
     }
 
     function* takeStatements(final: boolean): Generator<string> {
-      const { statements, consumed } = scanSqlChunk(pending, driver, final, startsLine);
+      const { statements, consumed } = scanSqlChunk(pending, driver, final, startsLine, true);
       if (consumed) {
         startsLine = pending[consumed - 1] === '\n';
         pending = pending.slice(consumed);

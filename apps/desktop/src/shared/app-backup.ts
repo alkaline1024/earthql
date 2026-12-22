@@ -8,6 +8,7 @@ export const BACKUP_CATEGORIES = {
   queries: { label: 'Saved SQL queries', keys: [] },
   history: { label: 'Query history', keys: [] },
   filters: { label: 'Saved filters', keys: [] },
+  columnSuggestions: { label: 'Column suggestions', keys: ['columnSuggestions'] },
   settings: { label: 'Settings', keys: [
     'theme', 'autoThemes', 'uiStyle', 'appFont', 'keybindings', 'defaultRowLimit', 'beautifyUppercase', 'sqlRunDefault', 'sidebarWidth', 'favoritesHeight', 'quickStartSeen',
     'exportInBackground', 'exportSuccessDialog',

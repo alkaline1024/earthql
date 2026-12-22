@@ -407,6 +407,8 @@ export interface InsertSpec {
   /** Column metadata (from getStructure) for every column that may appear. */
   columns: Pick<ColumnInfo, 'name' | 'type' | 'kind'>[];
   rows: Record<string, InsertCell>[];
+  /** File imports store binary cells as hexadecimal strings, without the 0x prefix. */
+  hexBinary?: boolean;
 }
 
 export interface GridCellChange {

@@ -37,6 +37,7 @@ import {
   type Secrets,
   type TableStructure,
 } from '@earthql/core';
+import { distinctColumnCount, distinctColumnValues } from './column-suggestions';
 import { insertStatementText } from './table-file-formats';
 import { postgresDriver } from '@earthql/driver-postgres';
 import { mysqlDriver } from '@earthql/driver-mysql';
@@ -270,6 +271,14 @@ export class SessionManager {
       // Browse with SELECT * when structure cannot be read.
     }
     return undefined;
+  }
+
+  distinctColumnCount(profileId: string, object: ObjectPath, column: string) {
+    return distinctColumnCount(this.get(profileId).conn, object, column);
+  }
+
+  distinctColumnValues(profileId: string, object: ObjectPath, column: string, limit: number) {
+    return distinctColumnValues(this.get(profileId).conn, object, column, limit);
   }
 
   async previewBrowse(profileId: string, req: BrowseRequest) {

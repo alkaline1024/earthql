@@ -1,8 +1,8 @@
 import { RichAppMessage, UiLabel } from './LocalizedText';
 import { SQL_EDITOR_DIALECTS } from '../sql-dialects';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Compartment, EditorState, Prec } from '@codemirror/state';
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view';
+import { Compartment, EditorSelection, EditorState, Prec } from '@codemirror/state';
+import { EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { sql, type SQLNamespace } from '@codemirror/lang-sql';
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext } from '@codemirror/autocomplete';
@@ -10,11 +10,14 @@ import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } fr
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { tags as t } from '@lezer/highlight';
 import type { CompletionSchema, DriverId, ExecContext, ObjectPath } from '@earthql/core';
+import { completeQueryValues } from '../sql-value-completion';
+import { useColumnSuggestions } from '../column-suggestions';
 import { completeQueryColumns } from '../sql-column-completion';
 import { sqlTableAt, tableLinks } from '../sql-table-link';
 import { useApp } from '../store';
 import { Kbd, Keys, shortcutLabel } from './Shortcut';
 import { aiSqlEditTransaction } from '../local-ai-sql-diff';
+import { multiCursor } from '../editor-multi-cursor';
 
 const tableLinkTipKey = 'earthql.sql-table-link-tip-seen';
 let tableLinkTipShown = false;
@@ -110,7 +113,7 @@ export function SqlEditor({
         lineNumbers(),
         highlightActiveLineGutter(),
         history(),
-        drawSelection(),
+        multiCursor,
         indentOnInput(),
         bracketMatching(),
         closeBrackets(),
@@ -174,6 +177,8 @@ export function SqlEditor({
           sql({ dialect: SQL_EDITOR_DIALECTS[driver], upperCaseKeywords: true, schema: toNamespace(schema), defaultSchema: schema?.defaultNamespace }),
           SQL_EDITOR_DIALECTS[driver].language.data.of({
             autocomplete: (completion: CompletionContext) => {
+              const values = completeQueryValues(completion, driver, useColumnSuggestions.getState().records);
+              if (values) return values;
               const current = columnContext.current;
               return current ? completeQueryColumns(completion, { driver, context: current, schema, loadColumns: loadTableColumns }) : null;
             },
@@ -184,7 +189,7 @@ export function SqlEditor({
   }, [schema, driver, loadTableColumns]);
 
   function openMenu(x: number, y: number) {
-    setHasSelection(!view.current!.state.selection.main.empty);
+    setHasSelection(view.current!.state.selection.ranges.some((range) => !range.empty));
     setMenu({ x, y });
   }
 
@@ -236,8 +241,9 @@ export function SqlEditor({
   }
 
   function copySelection() {
-    const range = view.current!.state.selection.main;
-    if (!range.empty) void navigator.clipboard.writeText(view.current!.state.sliceDoc(range.from, range.to));
+    const state = view.current!.state;
+    const selections = state.selection.ranges.filter((range) => !range.empty);
+    if (selections.length) void navigator.clipboard.writeText(selections.map((range) => state.sliceDoc(range.from, range.to)).join(state.lineBreak));
   }
 
   async function pasteAtCursor() {
@@ -249,8 +255,16 @@ export function SqlEditor({
     }
     const v = view.current;
     if (!v || !text) return;
-    const range = v.state.selection.main;
-    v.dispatch({ changes: { from: range.from, to: range.to, insert: text }, selection: { anchor: range.from + text.length }, scrollIntoView: true });
+    const state = v.state;
+    const lines = state.toText(text);
+    let line = 1;
+    const changes = lines.lines === state.selection.ranges.length
+      ? state.changeByRange((range) => {
+        const insert = lines.line(line++).text;
+        return { changes: { from: range.from, to: range.to, insert }, range: EditorSelection.cursor(range.from + insert.length) };
+      })
+      : state.replaceSelection(lines);
+    v.dispatch(changes, { userEvent: 'input.paste', scrollIntoView: true });
     v.focus();
   }
 

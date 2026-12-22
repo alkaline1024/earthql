@@ -69,6 +69,14 @@ describe('EarthQL backup files', () => {
     expect(loadHistory('pg')).toEqual([history]);
   });
 
+  it('round trips local column suggestions as their own backup category', async () => {
+    const storage = { 'earthql.columnSuggestions': JSON.stringify([{ column: 'company_code', values: ['DUYTAN', 'BATICO'] }]) };
+    expect(await saveAppBackup({ columnSuggestions: storage })).toBe('backup.json');
+    const result = await openAppBackup();
+    expect(result?.preview.settings).toEqual({ columnSuggestions: storage });
+    expect(restoreAppBackup(result!.backup, ['columnSuggestions'])).toBe(0);
+  });
+
   it('reports queries whose owner is missing, and restores them once the original connection is present', async () => {
     saveProfiles([profiles[0]]);
     writeSaved('pg', [query]);

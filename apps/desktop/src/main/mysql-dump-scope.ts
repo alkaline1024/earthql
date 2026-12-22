@@ -1,10 +1,32 @@
 import { makeError } from '@earthql/core';
 
-export interface MysqlDumpScope { source?: string; hasDdl?: boolean }
+export interface MysqlDumpScope { source?: string; hasDdl?: boolean; hasSessionSettings?: boolean; hasTableStatements?: boolean; disabledForeignKeysBeforeTables?: boolean }
+
+/** TablePlus emits versioned, session-local settings before and after table statements. */
+export function mysqlDumpSetting(sql: string): string | undefined {
+  const command = sql.replace(/^(?:\s+|--(?=[\x00-\x20\x7f])[^\n]*|#[^\n]*|\/\*(?!!|M!)[\s\S]*?\*\/)+/i, '').trim();
+  const match = /^\/\*!\d{5,6}\s+(SET\s+[^;]+?)\s*\*\/$/i.exec(command);
+  if (!match) return undefined;
+  const setting = match[1].trim();
+  const variables = '(CHARACTER_SET_CLIENT|CHARACTER_SET_RESULTS|COLLATION_CONNECTION|UNIQUE_CHECKS|FOREIGN_KEY_CHECKS|SQL_MODE|SQL_NOTES)';
+  const save = new RegExp('^SET\\s+@OLD_' + variables + '\\s*=\\s*@@\\1(?:\\s*,\\s*\\1\\s*=\\s*(?:0|1|\'NO_AUTO_VALUE_ON_ZERO\'))?$', 'i');
+  const restore = new RegExp('^SET\\s+' + variables + '\\s*=\\s*@OLD_\\1$', 'i');
+  if (save.test(setting) || restore.test(setting)) return command;
+  // The file has already been decoded to Unicode and mysql2 sends UTF-8 bytes.
+  if (/^SET\s+NAMES\s+(utf8|utf8mb3|utf8mb4|latin1)(?:\s+COLLATE\s+[a-z0-9_]+)?$/i.test(setting)) return '/*!40101 SET NAMES utf8mb4 */';
+  return undefined;
+}
 
 /** Move explicit table qualifiers from a single source database to the selected database. */
 export function scopeMysqlDumpStatement(sql: string, database: string, scope: MysqlDumpScope, statement: number, parents?: Set<string>): string {
   const unsupported = () => makeError('config', `Import blocked at statement ${statement}. MySQL table dumps support DROP TABLE, CREATE TABLE, and INSERT INTO only, without database switches or executable comments. No statements were run.`);
+  const setting = mysqlDumpSetting(sql);
+  if (setting) {
+    scope.hasSessionSettings = true;
+    if (!scope.hasTableStatements && /,\s*FOREIGN_KEY_CHECKS\s*=\s*0\b/i.test(setting)) scope.disabledForeignKeysBeforeTables = true;
+    return setting;
+  }
+  scope.hasTableStatements = true;
   const tokens = /[\t-\r ]+|--(?=[\x00-\x20\x7f])[^\n]*|#[^\n]*|\/\*|['"`]|[\w$\u0080-\uFFFF]+|./sy;
   const prefix: string[] = [];
   let identifier: { name: string; start: number; end: number; previous: string } | undefined;

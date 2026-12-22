@@ -1535,8 +1535,13 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
           {canCreateHere && (
             <ContextMenuItem icon="create" label="Create table…" onClick={() => (setMenu(null), openTab({ kind: 'create', profileId, container }))} />
           )}
+          {tableContainer && <ContextSubmenu label="Import Table" icon={<ContextMenuIcon name="import" />}>
+            {canCreateHere && <ContextMenuItem icon="file" label="From CSV…" onClick={() => { setMenu(null); setImportFormat('csv'); }} />}
+            {canCreateHere && <ContextMenuItem icon="file" label="From JSON…" onClick={() => { setMenu(null); setImportFormat('json'); }} />}
+            <ContextMenuItem icon="file" label="From SQL Dump…" onClick={() => { setMenu(null); setImportFormat('sql'); }} />
+          </ContextSubmenu>}
           {!node.hasChildren && <>
-            <div className="conn-menu-separator" role="separator" />
+            <div className="conn-menu-separator"  role="separator" />
             {node.kind === 'table' && <ContextSubmenu label="Import Table" icon={<ContextMenuIcon name="import" />} disabled={multiple}>
               <ContextMenuItem icon="file" label="From CSV…" onClick={() => { setMenu(null); setImportFormat('csv'); }} />
               <ContextMenuItem icon="file" label="From JSON…" onClick={() => { setMenu(null); setImportFormat('json'); }} />
@@ -1559,7 +1564,7 @@ export function TreeItem({ profileId, node, depth, filter, onSeparate }: { profi
           {node.hasChildren && <ContextMenuItem icon="refresh" label="Refresh" onClick={() => (setMenu(null), refreshTree(profileId, container), setOpen(true))} />}
         </TableTreeContextMenu>
       )}
-      {importFormat && <TableImportDialog profileId={profileId} object={node.path as ObjectPath} format={importFormat} onClose={() => setImportFormat(null)} />}
+      {importFormat && <TableImportDialog profileId={profileId} object={node.hasChildren ? { ...container, name: '' } : node.path as ObjectPath} format={importFormat} onClose={() => setImportFormat(null)} />}
       {diagramTables && <SchemaTools profileId={profileId} initialTables={diagramTables} onClose={() => setDiagramTables(null)} />}
       {open && node.hasChildren && <TreeChildren profileId={profileId} parent={node} depth={depth + 1} filter={filter} />}
     </>

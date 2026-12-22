@@ -727,7 +727,7 @@ function ResultView({
       </div>
     );
   }
-  return <DataGrid columns={result.columns} rows={result.rows ?? []} emptyText="The query returned no rows." onRefresh={onRefresh} onExportPage={onExport} />;
+  return <DataGrid columns={result.columns} rows={result.rows ?? []} enableCellSuggestions emptyText="The query returned no rows." onRefresh={onRefresh} onExportPage={onExport} />;
 }
 
 function ResultFooter({ result, onLoadMore, loadingMore, onExport }: {

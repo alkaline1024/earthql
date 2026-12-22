@@ -13,6 +13,7 @@ import { LocalAiSettings } from "./LocalAi";
 import { useId, useState, type CSSProperties } from "react";
 import { LIMITS, NO_LIMIT, type Theme, type UiStyle, useApp } from "../store";
 import { Modal } from "./common";
+import { ColumnSuggestionSettings } from "./ColumnSuggestions";
 import { BackupSettings } from "./BackupSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 
@@ -81,7 +82,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const exportSuccessDialog = useApp((s) => s.exportSuccessDialog);
   const setExportSuccessDialog = useApp((s) => s.setExportSuccessDialog);
   const [tab, setTab] = useState<
-    "general" | "shortcuts" | "backup" | "local-ai"
+    "general" | "shortcuts" | "backup" | "local-ai" | "column-suggestions"
   >("general");
   const [working, setWorking] = useState(false);
   const savedShortcuts = useApp((s) => s.keybindings);
@@ -162,6 +163,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         >
           <UiLabel>Shortcuts</UiLabel>
         </button>
+        <button type="button" role="tab" disabled={working} aria-selected={tab === "column-suggestions"}
+          className={tab === "column-suggestions" ? "on" : ""} onClick={() => setTab("column-suggestions")}>
+          <UiLabel>Column suggestions</UiLabel>
+        </button>
         <button
           type="button"
           role="tab"
@@ -186,6 +191,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       <div hidden={tab !== "backup"}>
         <BackupSettings setWorking={setWorking} />
       </div>
+      {tab === "column-suggestions" && <ColumnSuggestionSettings />}
       {tab === "local-ai" && <LocalAiSettings />}
       {tab === "shortcuts" && (
         <ShortcutSettings overrides={shortcuts} onChange={setShortcutDraft} />

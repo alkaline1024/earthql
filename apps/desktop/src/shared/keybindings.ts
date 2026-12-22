@@ -43,6 +43,8 @@ export interface ShortcutDef {
   /** Display text for shortcuts that are not a single accelerator, e.g. `⇧↑ ⇧↓`. */
   keys?: string;
   note?: string;
+  /** Shortcuts in distinct focus contexts can share a key. */
+  context?: 'text-editor' | 'data-grid';
 }
 
 export const GRID_COPY_FORMATS = [
@@ -102,6 +104,16 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'editor-undo', label: 'Undo Cell Edit', category: 'Data grid', kind: 'fixed', accelerator: 'CmdOrCtrl+Z', note: 'Also undoes text edits in the SQL editor.' },
   { id: 'editor-redo', label: 'Redo Cell Edit', category: 'Data grid', kind: 'fixed', accelerator: 'CmdOrCtrl+Shift+Z', note: 'Also redoes text edits in the SQL editor.' },
   { id: 'editor-find', label: 'Find in SQL / filter table rows', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+F' },
+  { id: 'editor-select-next-occurrence', label: 'Select next occurrence', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+D', context: 'text-editor', note: 'Selects the word under the caret, then adds each matching occurrence in text editors.' },
+  { id: 'editor-select-all-occurrences', label: 'Select all occurrences', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+Shift+L' },
+  { id: 'editor-add-cursor-above', label: 'Add cursor above', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+Alt+Up' },
+  { id: 'editor-add-cursor-below', label: 'Add cursor below', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+Alt+Down' },
+  { id: 'editor-cursors-at-line-ends', label: 'Add cursors at selected line ends', category: 'SQL Query', kind: 'fixed', accelerator: 'Alt+Shift+I' },
+  { id: 'editor-toggle-cursor', label: 'Add or remove a cursor by clicking', category: 'SQL Query', kind: 'fixed', note: 'Hold ⌥ and click in the editor.' },
+  { id: 'editor-column-selection', label: 'Column selection', category: 'SQL Query', kind: 'fixed', note: 'Hold ⌥⇧ and drag to select a rectangle.' },
+  { id: 'editor-undo-selection', label: 'Undo selection change', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+U' },
+  { id: 'editor-redo-selection', label: 'Redo selection change', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+Shift+U' },
+  { id: 'editor-single-cursor', label: 'Return to one cursor', category: 'SQL Query', kind: 'fixed', keys: '⎋' },
   { id: 'editor-comment', label: 'Toggle comment', category: 'SQL Query', kind: 'fixed', accelerator: 'CmdOrCtrl+/' },
   { id: 'editor-move-line-up', label: 'Move line up', category: 'SQL Query', kind: 'fixed', accelerator: 'Alt+Up' },
   { id: 'editor-move-line-down', label: 'Move line down', category: 'SQL Query', kind: 'fixed', accelerator: 'Alt+Down' },
@@ -116,7 +128,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   }))),
   { id: 'grid-copy', label: 'Copy rows', category: 'Data grid', kind: 'fixed', keys: '⌘C', note: 'Copies every column of the selected rows.' },
   { id: 'grid-add-row', label: 'Add row', category: 'Data grid', kind: 'app', accelerator: 'CmdOrCtrl+Shift+=', note: 'Stages a new row until Save.' },
-  { id: 'grid-duplicate-rows', label: 'Duplicate rows', category: 'Data grid', kind: 'app', accelerator: 'CmdOrCtrl+D', note: 'Stages copies of the selected rows until Save.' },
+  { id: 'grid-duplicate-rows', label: 'Duplicate rows', category: 'Data grid', kind: 'app', accelerator: 'CmdOrCtrl+D', context: 'data-grid', note: 'Stages copies of the selected rows until Save.' },
   { id: 'grid-delete-rows', label: 'Delete rows', category: 'Data grid', kind: 'app', accelerator: 'Backspace', note: 'Marks selected rows for deletion on Save; text editing keeps native deletion.' },
   { id: 'grid-paste-rows', label: 'Paste rows', category: 'Data grid', kind: 'fixed', keys: '⌘V', note: 'Copied rows are staged as new rows in a table. Text editing keeps native paste.' },
   { id: 'grid-paste-fill', label: 'Paste into selected cells', category: 'Data grid', kind: 'app', accelerator: 'CmdOrCtrl+Shift+V' },
@@ -124,6 +136,8 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'grid-restore-saved', label: 'Restore Saved Changes', category: 'Data grid', kind: 'menu', accelerator: 'CmdOrCtrl+Ctrl+Z', command: 'grid-restore-saved' },
   { id: 'grid-undo-restore', label: 'Undo Restore Saved Changes', category: 'Data grid', kind: 'menu', accelerator: 'CmdOrCtrl+Ctrl+Shift+Z', command: 'grid-undo-restore' },
   { id: 'grid-open', label: 'Quick Look / edit cell', category: 'Data grid', kind: 'fixed', keys: '↵ F2', note: 'You can also type directly into a selected editable cell.' },
+  { id: 'filter-accept-suggestion', label: 'Accept filter suggestion', category: 'Data grid', kind: 'fixed', keys: '⇥', note: 'Selects the highlighted or first matching value while the filter suggestion list is open.' },
+  { id: 'filter-navigate-suggestions', label: 'Navigate filter suggestions', category: 'Data grid', kind: 'fixed', keys: '↑ ↓', note: 'Choose the highlighted value with ↵ or ⇥; dismiss the list with ⎋.' },
   { id: 'grid-tab', label: 'Next / previous cell', category: 'Data grid', kind: 'fixed', keys: '⇥ ⇧⇥', note: 'Wraps across rows; continues editing in editable cells. Stays in the grid at the first and last cell.' },
   { id: 'grid-move', label: 'Move selection', category: 'Data grid', kind: 'fixed', keys: '↑ ↓ ← →' },
   { id: 'grid-extend', label: 'Extend selection', category: 'Data grid', kind: 'fixed', keys: '⇧↑ ⇧↓ ⇧← ⇧→', note: 'Or ⇧-click, or drag with the mouse.' },
@@ -352,8 +366,9 @@ export function validateAccelerator(accelerator: string): string | null {
 export function findConflict(id: string, accelerator: string, overrides: KeybindingOverrides): ShortcutDef | undefined {
   const normalized = normalizeAccelerator(accelerator);
   if (!normalized) return undefined;
+  const context = BY_ID.get(id)?.context;
   return SHORTCUTS.find((def) => {
-    if (def.id === id) return false;
+    if (def.id === id || (context && def.context && context !== def.context)) return false;
     const other = effectiveAccelerator(def.id, overrides);
     return !!other && normalizeAccelerator(other) === normalized;
   });
@@ -373,6 +388,8 @@ export function sanitizeOverrides(raw: unknown): KeybindingOverrides {
     if (typeof value !== 'string' || validateAccelerator(value)) continue;
     const normalized = normalizeAccelerator(value)!;
     const defaultNormalized = def.accelerator ? normalizeAccelerator(def.accelerator) : null;
+    if (SHORTCUTS.some((other) => other.kind === 'fixed' && other.accelerator === normalized &&
+      (!def.context || !other.context || def.context === other.context))) continue;
     if (normalized !== defaultNormalized) out[id] = normalized;
   }
   return out;

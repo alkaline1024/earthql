@@ -567,17 +567,35 @@ class MysqlConnection implements DriverConnection {
     }
   }
 
-  async withInnoDbTransaction<T>(database: string, tables: string[], run: (execute: (statement: StatementInput) => Promise<number>) => Promise<T>): Promise<T> {
-    return this.innoDbTransaction(database, tables, (query) => run(async (statement) => (await query(statement, true)).affected!));
+  async withSqlDumpSession<T>(database: string, run: (execute: (statement: StatementInput) => Promise<number>) => Promise<T>): Promise<T> {
+    const connection = await this.acquire();
+    const client = connection.promise();
+    try {
+      await client.query('USE ' + this.dialect.quoteIdent(database));
+      return await run(async ({ sql }) => {
+        const [result] = await client.query<ResultSetHeader>(sql);
+        return result.affectedRows ?? 0;
+      });
+    } finally {
+      // Even a failed or cancelled dump must not leave modified session settings in the pool.
+      connection.destroy();
+    }
   }
 
-  private async innoDbTransaction<T>(database: string, tables: string[], run: (query: GridTransactionQuery) => Promise<T>): Promise<T> {
+  async withInnoDbTransaction<T>(database: string, tables: string[], run: (execute: (statement: StatementInput) => Promise<number>) => Promise<T>, options?: { preserveAutoIncrementZero?: boolean }): Promise<T> {
+    return this.innoDbTransaction(database, tables, (query) => run(async (statement) => (await query(statement, true)).affected!), options?.preserveAutoIncrementZero);
+  }
+
+  private async innoDbTransaction<T>(database: string, tables: string[], run: (query: GridTransactionQuery) => Promise<T>, preserveAutoIncrementZero = false): Promise<T> {
     if (!database || !tables.length) throw makeError('config', 'Select at least one target table.');
     const connection = await this.acquire();
     const client = connection.promise();
     let discarded = false;
     try {
       await client.query(`USE ${this.dialect.quoteIdent(database)}`);
+      if (preserveAutoIncrementZero) {
+        await client.query("SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO')");
+      }
       // Use explicit completion semantics even if completion_type is configured on the server.
       await client.beginTransaction();
       let committing = false;
@@ -613,7 +631,7 @@ class MysqlConnection implements DriverConnection {
       }
     } finally {
       if (!discarded) {
-        if (database === this.profile.database) connection.release();
+        if (database === this.profile.database && !preserveAutoIncrementZero) connection.release();
         else connection.destroy();
       }
     }

@@ -27,7 +27,7 @@ export function splitStatements(text: string, driver: DriverId): SplitStatement[
 }
 
 /** Scan complete statements, leaving the unfinished suffix for the next chunk. */
-export function scanSqlChunk(text: string, driver: DriverId, final: boolean, startsLine: boolean): { statements: SplitStatement[]; consumed: number } {
+export function scanSqlChunk(text: string, driver: DriverId, final: boolean, startsLine: boolean, retainMysqlExecutableComments = false): { statements: SplitStatement[]; consumed: number } {
   const out: SplitStatement[] = [];
   let i = 0;
   let stmtStart = 0;
@@ -37,7 +37,7 @@ export function scanSqlChunk(text: string, driver: DriverId, final: boolean, sta
 
   const push = (end: number) => {
     const raw = text.slice(stmtStart, end);
-    if (!isBlank(raw, driver)) {
+    if (!isBlank(raw, driver) || (retainMysqlExecutableComments && driver === 'mysql' && /\/\*(?:!|M!)/i.test(raw))) {
       const lead = raw.length - raw.trimStart().length;
       const trimmed = raw.trim();
       out.push({ sql: trimmed, start: stmtStart + lead, end: stmtStart + lead + trimmed.length });

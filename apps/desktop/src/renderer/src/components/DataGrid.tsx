@@ -19,10 +19,12 @@ import {
 import { ContextMenuIcon, ContextMenuItem } from './ContextMenuItem';
 import { ContextSubmenu } from './ContextSubmenu';
 import { Modal, plural } from './common';
+import { TextEditor } from './TextEditor';
 import { useShortcuts } from './Shortcut';
 import { GRID_COPY_FORMATS, effectiveAccelerator, matchesAccelerator } from '../../../shared/keybindings';
 import { copyGridRows, gridRowsFromText, writeClipboardHtml, type GridRowsClipboard } from '../grid-clipboard';
 import { useApp } from '../store';
+import { addColumnSuggestion } from '../column-suggestions';
 
 const ROW_H = 26;
 
@@ -108,6 +110,17 @@ function initialWidths(columns: ResultColumn[], rows: Cell[][], sampleLimit = 60
   });
 }
 
+type GridCellLink = { label: string; open(): void };
+
+type GridMenu = {
+  x: number;
+  y: number;
+  columnName?: string;
+  columnIndex?: number;
+  foreignLinks?: GridCellLink[];
+  suggestion?: { column: string; value: string | null };
+};
+
 type DataGridProps = {
   columns: ResultColumn[];
   rows: Cell[][];
@@ -116,6 +129,9 @@ type DataGridProps = {
   onSort?: (column: string) => void;
   onSetSort?: (sort: Sort | undefined) => void;
   onFilterColumn?: (column: string) => void;
+  onColumnSuggestions?: (column: string) => void;
+  hasColumnSuggestions?: (column: string) => boolean;
+  enableCellSuggestions?: boolean;
   rowOffset?: number;
   expandRows?: boolean;
   emptyText?: string;
@@ -124,7 +140,7 @@ type DataGridProps = {
   showRefreshShortcut?: boolean;
   onExportPage?(): void;
   tableActions?: TableGridActions;
-  cellLinks?(row: number, column: number): { label: string; open(): void }[];
+  cellLinks?(row: number, column: number): GridCellLink[];
   isNewRow?(row: number): boolean;
   isDeletedRow?(row: number): boolean;
   onFocusedColumnChange?(column: string | null): void;
@@ -196,6 +212,9 @@ export function DataGridContent({
   onSort,
   onSetSort,
   onFilterColumn,
+  onColumnSuggestions,
+  hasColumnSuggestions,
+  enableCellSuggestions = false,
   onHideColumn,
   onShowAllColumns,
   hasHiddenColumns,
@@ -236,7 +255,7 @@ export function DataGridContent({
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ col: ResultColumn; value: Cell; expression?: 'DEFAULT' | 'NOW()' } | null>(null);
   const [editor, setEditor] = useState<{ r: number; c: number; initial: string | null; initialDefault?: boolean; initialNow?: boolean; typed?: boolean } | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; columnName?: string; columnIndex?: number } | null>(null);
+  const [menu, setMenu] = useState<GridMenu | null>(null);
   const draggedColumn = useRef<number | null>(null);
   const dragging = useRef(false);
   const editOnClick = useRef<{ r: number; c: number } | null>(null);
@@ -519,6 +538,16 @@ export function DataGridContent({
     }
   }
 
+  function saveCellSuggestion(suggestion: NonNullable<GridMenu['suggestion']>) {
+    if (suggestion.value === null) return;
+    try {
+      const added = addColumnSuggestion(suggestion.column, suggestion.value);
+      toast(added ? 'ok' : 'info', { id: added ? 'notification.suggestionAdded' : 'notification.suggestionExists', values: { column: suggestion.column } });
+    } catch (error) {
+      toast('error', { id: 'notification.suggestionSaveError', values: { detail: error instanceof Error ? error.message : String(error) } });
+    }
+  }
+
   function quickFilter(op: FilterOp) {
     if (!tableActions?.onQuickFilter || !sel) return;
     const column = columns[sel.c].name;
@@ -618,10 +647,10 @@ export function DataGridContent({
   // Context menu
   // ---------------------------------------------------------------------------
 
-  function openMenu(x: number, y: number, columnName?: string, columnIndex?: number) {
+  function openMenu(next: GridMenu) {
     focusBeforeMenu.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setEditor(null);
-    setMenu({ x, y, columnName, columnIndex });
+    setMenu(next);
   }
 
   function invoke(action: () => void) {
@@ -654,7 +683,7 @@ export function DataGridContent({
   }, [menu]);
 
   function onMenuKey(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (menu?.columnName === undefined && handleCopyShortcut(event)) return;
+    if (!menu?.foreignLinks && menu?.columnName === undefined && handleCopyShortcut(event)) return;
     if (event.key === 'Escape' || event.key === 'Tab') {
       setMenu(null);
       focusBeforeMenu.current?.focus();
@@ -724,10 +753,16 @@ export function DataGridContent({
             onContextMenu={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              openMenu(event.clientX, event.clientY, c.name, i);
+              openMenu({ x: event.clientX, y: event.clientY, columnName: c.name, columnIndex: i });
             }}
           >
             <span className="hname">{c.name}</span>
+            {onColumnSuggestions && hasColumnSuggestions?.(c.name) && <button type="button"
+              className="grid-suggestion-filter" title="Filter by saved suggestions" aria-label={`Filter ${c.name} by saved suggestions`}
+              onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}
+              onClick={(event) => { event.stopPropagation(); onColumnSuggestions(c.name); }}>
+              <MaterialIcon name="filter" size={13} />
+            </button>}
             <span className="htype">{c.type}</span>
             {[sort, ...(sort?.then ?? [])].map((item, index) => item?.column === c.name
               ? <span className="sort" key={index}><GridChevron direction={item.dir === 'asc' ? 'up' : 'down'} />{sort?.then?.length ? index + 1 : null}</span>
@@ -743,7 +778,7 @@ export function DataGridContent({
       </div>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [columns, rows, widths, sort, onSort, onMoveColumn, total, rowNumW],
+    [columns, rows, widths, sort, onSort, onMoveColumn, onColumnSuggestions, hasColumnSuggestions, total, rowNumW],
   );
 
   return (
@@ -765,7 +800,7 @@ export function DataGridContent({
           setAnchor(null);
           setSel(null);
           wrap.current?.focus();
-          openMenu(event.clientX, event.clientY);
+          openMenu({ x: event.clientX, y: event.clientY });
         }}>
         <div className="grid" style={{ width: total, height: expandRows ? 31 + Math.max(rows.length * ROW_H, rows.length ? 0 : 48) : v.getTotalSize() + 31 }}>
           {header}
@@ -782,12 +817,13 @@ export function DataGridContent({
                     setAnchor({ r: vr.index, c: 0 });
                     setSel({ r: vr.index, c: 0 });
                   }
-                  openMenu(event.clientX, event.clientY);
+                  openMenu({ x: event.clientX, y: event.clientY });
                 } : undefined}>
                   {isDeletedRow?.(vr.index) ? '−' : isNewRow?.(vr.index) ? '+' : rowOffset + vr.index + 1}
                 </div>
                 {columns.map((col, ci) => {
                   const links = cellLinks?.(vr.index, ci) ?? [];
+                  const linkLabel = links.length > 1 ? 'Open foreign key references' : links[0]?.label;
                   const choices = !links.length && editing?.canEdit(vr.index, ci) ? editing.choices?.(vr.index, ci) : undefined;
                   const dateTimeChoices = choices?.some((choice) => choice.expression === 'now');
                   const selectedChoice = dateTimeChoices && choices ? choices.findIndex((choice) =>
@@ -842,7 +878,12 @@ export function DataGridContent({
                         setAnchor({ r: vr.index, c: ci });
                         setSel({ r: vr.index, c: ci });
                       }
-                      openMenu(event.clientX, event.clientY);
+                      const cell = row[ci];
+                      const suggestion = enableCellSuggestions ? {
+                        column: col.name,
+                        value: cell == null || isBinaryCell(cell) || editing?.isDefault?.(vr.index, ci) || editing?.isNow?.(vr.index, ci) ? null : cellToText(cell),
+                      } : undefined;
+                      openMenu({ x: event.clientX, y: event.clientY, suggestion });
                     }}
                   >
                     {editor?.r === vr.index && editor.c === ci && editing?.canEdit(vr.index, ci) ? (
@@ -856,32 +897,32 @@ export function DataGridContent({
                           if (!event.currentTarget.contains(event.relatedTarget)) setEditor(null);
                         }}
                       >
-                        <textarea
+                        <TextEditor
                           autoFocus
-                          rows={1}
-                          aria-label={`Edit ${col.name}, row ${rowOffset + vr.index + 1}`}
+                          inline
+                          label={`Edit ${col.name}, row ${rowOffset + vr.index + 1}`}
                           value={editing.isNow?.(vr.index, ci) ? 'NOW()' : cellToText(row[ci])}
                           placeholder={editing.isNow?.(vr.index, ci) ? 'NOW()' : editing.isDefault?.(vr.index, ci) ? 'DEFAULT' : row[ci] === null ? 'NULL' : undefined}
-                          onFocus={(event) => {
-                            const input = event.currentTarget;
-                            if (editor.typed) input.setSelectionRange(input.value.length, input.value.length);
-                            else input.select();
-                          }}
-                          onChange={(event) => editing.change(vr.index, ci, event.target.value, editor)}
-                          onKeyDown={(event) => {
-                            event.stopPropagation();
-                            if (event.key === 'Escape') {
-                              event.preventDefault();
+                          initialSelection={editor.typed ? 'end' : 'all'}
+                          onChange={(text) => editing.change(vr.index, ci, text, editor)}
+                          onKeyDown={(event, view) => {
+                            if (event.isComposing) return false;
+                            if (event.key === 'Escape' && view.state.selection.ranges.length === 1) {
+                              event.stopPropagation();
                               if (!editing.cancelEdit?.(editor)) {
                                 if (editor.initialNow) editing.setNow?.(vr.index, ci, editor);
                                 else if (editor.initialDefault) editing.setDefault?.(vr.index, ci, editor);
                                 else editing.change(vr.index, ci, editor.initial, editor);
                               }
                               finishEdit();
-                            } else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                              event.preventDefault();
-                              finishEdit();
+                              return true;
                             }
+                            if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+                              event.stopPropagation();
+                              finishEdit();
+                              return true;
+                            }
+                            return false;
                           }}
                         />
                         {dateTimeChoices && choiceControl}
@@ -897,11 +938,19 @@ export function DataGridContent({
                       {editing?.isNow?.(vr.index, ci) ? <span className="grid-default">NOW()</span> :
                         editing?.isDefault?.(vr.index, ci) ? <span className="grid-default">DEFAULT</span> : renderCell(row[ci])}
                       {choiceControl}
-                      {links.map(({ label, open }, index) => (
-                        <button key={index} type="button" className="grid-foreign-link" aria-label={label} title={label} tabIndex={-1}
+                      {links.length > 0 && (
+                        <button type="button" className="grid-foreign-link" aria-label={linkLabel} title={linkLabel} tabIndex={-1}
+                          aria-haspopup={links.length > 1 ? 'menu' : undefined}
                           onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
-                          onClick={(event) => { event.stopPropagation(); open(); }}><GridArrowRight /></button>
-                      ))}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (links.length === 1) links[0].open();
+                            else {
+                              const { left, bottom } = event.currentTarget.getBoundingClientRect();
+                              openMenu({ x: left, y: bottom, foreignLinks: links });
+                            }
+                          }}><GridArrowRight /></button>
+                      )}
                     </>}
                   </div>
                 ); })}
@@ -911,9 +960,11 @@ export function DataGridContent({
         </div>
       </div>
       {menu && (
-        <div className="tab-context-menu grid-context-menu" ref={menuRef} role="menu"
-          aria-label={menuColumnName === undefined ? 'Cell actions' : 'Column actions'} onKeyDown={onMenuKey}>
-          {menuColumnName !== undefined ? (
+        <div className={`tab-context-menu grid-context-menu${menu.foreignLinks ? ' grid-foreign-menu' : ''}`} ref={menuRef} role="menu"
+          aria-label={menu.foreignLinks ? 'Foreign key references' : menuColumnName === undefined ? 'Cell actions' : 'Column actions'} onKeyDown={onMenuKey}>
+          {menu.foreignLinks ? menu.foreignLinks.map(({ label, open }, index) => (
+            <ContextMenuItem key={index} icon="arrowRight" label={label} onClick={() => invoke(open)} />
+          )) : menuColumnName !== undefined ? (
             <>
             <ContextMenuItem icon="copy" label="Copy name" onClick={() => invoke(() => {
               void navigator.clipboard.writeText(menuColumnName).catch(reportClipboardError);
@@ -921,6 +972,8 @@ export function DataGridContent({
             <div className="conn-menu-separator" role="separator" />
             <ContextMenuItem icon="filter" label="Filter with column" disabled={!onFilterColumn}
               onClick={() => invoke(() => onFilterColumn?.(menuColumnName))} />
+            {onColumnSuggestions && <ContextMenuItem icon="filter" label="Column Suggestion…"
+              onClick={() => invoke(() => onColumnSuggestions(menuColumnName))} />}
             <ContextMenuItem icon="view" label="Hide this column" disabled={!onHideColumn || columns.length <= 1}
               onClick={() => invoke(() => { if (menu.columnIndex !== undefined) onHideColumn?.(menu.columnIndex); })} />
             <div className="conn-menu-separator" role="separator" />
@@ -1017,6 +1070,8 @@ export function DataGridContent({
               </ContextSubmenu>
             </>
           )}
+          {menu.suggestion && <ContextMenuItem icon="create" label="Add to Suggestion" disabled={menu.suggestion.value === null}
+            onClick={() => invoke(() => saveCellSuggestion(menu.suggestion!))} />}
           {(tableActions?.onImport || onExportPage) && <div className="conn-menu-separator" role="separator" />}
           {tableActions?.onImport && (
             <ContextSubmenu label="Import" icon={<ContextMenuIcon name="import" />}>
@@ -1060,13 +1115,11 @@ export function DataGridContent({
               setJsonEditor({ ...jsonEditor, isNull: event.target.checked }); setJsonError(null);
             }} />SQL NULL
           </label>}
-          <textarea className="json-cell-input" autoFocus spellCheck={false} aria-label={`Edit JSON ${columns[jsonEditor.c].name}`}
-            aria-invalid={!!jsonError} aria-describedby={jsonError ? 'json-cell-error' : undefined}
+          <TextEditor className="json-cell-input" autoFocus label={`Edit JSON ${columns[jsonEditor.c].name}`}
+            invalid={!!jsonError} describedBy={jsonError ? 'json-cell-error' : undefined}
             disabled={jsonEditor.isNull || !editing?.canEdit(jsonEditor.r, jsonEditor.c)} value={jsonEditor.text}
-            onFocus={(event) => {
-              if (jsonEditor.typed) event.currentTarget.setSelectionRange(jsonEditor.text.length, jsonEditor.text.length);
-            }}
-            onChange={(event) => { setJsonEditor({ ...jsonEditor, text: event.target.value, isNull: false }); setJsonError(null); }} />
+            initialSelection={jsonEditor.typed ? 'end' : 'start'}
+            onChange={(text) => { setJsonEditor({ ...jsonEditor, text, isNull: false }); setJsonError(null); }} />
           {jsonError && <p id="json-cell-error" role="alert" className="json-cell-error"><UiLabel>{jsonError}</UiLabel></p>}
         </Modal>
       )}

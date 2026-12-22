@@ -1,0 +1,48 @@
+-- -------------------------------------------------------------
+-- TablePlus 27.5.0(862)
+--
+-- https://tableplus.com/
+--
+-- Database: source
+-- Generation Time: 2569-12-22 15:18:50.0350
+-- -------------------------------------------------------------
+
+
+/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
+/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
+/*!40101 SET NAMES utf8mb4 */;
+/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
+/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
+/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
+
+
+DROP TABLE IF EXISTS `sample`;
+CREATE TABLE `sample` (
+  `id` bigint unsigned NOT NULL,
+  `label` varchar(100) DEFAULT NULL,
+  `details` text,
+  `amount` decimal(38,18) DEFAULT NULL,
+  `happened` datetime(6) DEFAULT NULL,
+  `payload` varbinary(64) DEFAULT NULL,
+  `document` json DEFAULT NULL,
+  `active` tinyint(1) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+INSERT INTO `sample` (`id`, `label`, `details`, `amount`, `happened`, `payload`, `document`, `active`) VALUES
+(9223372036854775807, 'ไทย 😀', 'line 1\nline 2, \"quoted\" and O\'Brien', 12345678901234567890.123456789012345678, '2026-12-22 12:34:56.123456', X'00FF414243', '{\"id\": 9223372036854775807, \"name\": \"ไทย\"}', 1),
+(9223372036854775808, '', 'NULL', -0.000000000000000001, '2000-01-01 00:00:00.000001', '', '{\"empty\": \"\"}', 0),
+(9223372036854775809, 'NULL', NULL, NULL, NULL, NULL, NULL, NULL),
+(9223372036854775810, NULL, '', 0.000000000000000000, '2024-02-29 23:59:59.999999', X'ABCD', '[1, \"a\"]', 1);
+
+
+
+/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
+/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
+/*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */;
+/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
+/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
+/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
+/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;

@@ -62,7 +62,7 @@ describe('table file exports', () => {
     expect((await exportTables(sessions, 'csv', 'p', [item], options)).status).toBe('ok');
     expect(await readFile(path.join(folder, 'output'), 'utf8')).toContain('9223372036854775807,ไทย');
     expect((await exportTables(sessions, 'json', 'p', [item], { ...options, format: 'json' })).status).toBe('ok');
-    expect(JSON.parse(await readFile(path.join(folder, 'output'), 'utf8'))[0]).toEqual({ id: '9223372036854775807', name: 'ไทย' });
+    expect(await readFile(path.join(folder, 'output'), 'utf8')).toContain('"id":9223372036854775807');
     expect((await exportTables(sessions, 'sql', 'p', [{ ...item, structure: true, drop: true }], { ...options, format: 'sql', gzip: true })).status).toBe('ok');
     const sql = gunzipSync(await readFile(path.join(folder, 'output'))).toString('utf8');
     expect(sql).toContain('DROP TABLE IF EXISTS'); expect(sql).toContain('CREATE TABLE'); expect(sql).toContain("VALUES (9223372036854775807, 'ไทย')");
@@ -98,6 +98,23 @@ describe('table file exports', () => {
     const archive = await unzipper.Open.file(path.join(folder, 'output'));
     expect(archive.files.map((file) => file.path).sort()).toEqual(['demo.other.csv', 'demo.t.csv']);
     expect((await archive.files[0].buffer()).toString('utf8')).toContain('ไทย');
+  });
+  it.each(['csv', 'json', 'xlsx'] as const)('writes separate %s files and selected fields', async (format) => {
+    const other = { ...item, object: { ...object, name: 'other' } };
+    const outcome = await exportTables(sessions, format, 'p', [{ ...item, columns: ['name'] }, other], { ...options, format, separateFiles: true });
+    expect(outcome.status).toBe('ok');
+    const output = path.join(folder, 'output');
+    expect((await readdir(output)).sort()).toEqual(['other.' + format, 't.' + format]);
+    const file = path.join(output, 't.' + format);
+    if (format === 'xlsx') {
+      const book = new ExcelJS.Workbook(); await book.xlsx.readFile(file);
+      expect(book.worksheets[0].getCell('A1').value).toBe('name');
+      expect(book.worksheets[0].getCell('B1').value).toBeNull();
+    } else {
+      const contents = await readFile(file, 'utf8');
+      expect(contents).toContain('ไทย');
+      expect(contents).not.toContain('9223372036854775807');
+    }
   });
   it('keeps an existing destination intact on failure or cancellation and cleans temporary files', async () => {
     await writeFile(path.join(folder, 'output'), 'existing data');
@@ -191,6 +208,44 @@ describe('table file imports', () => {
     expect((await importTable(sessions, preview.token, { id: 'id', name: 'name' }, false)).status).toBe('ok');
     expect(insert.mock.calls[0][1].rows[0].id.value).toBe('9223372036854775807');
   });
+  it.each([mysqlDialect, postgresDialect, mssqlDialect, databricksDialect])('previews and creates a new table for $driver only on import', async (dialect) => {
+    const create = vi.fn(async () => ({ status: 'ok' }));
+    const conn = { ...sessions.get('p').conn, driver: dialect.driver, dialect, capabilities: () => ({ insert: true, createTable: true }) };
+    const targetSessions = { ...sessions, get: () => ({ conn }), create } as unknown as SessionManager;
+    const file = path.join(folder, 'new_table.csv');
+    await writeFile(file, 'id,name\n1,ไทย\n2,hello');
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    const target = dialect.driver === 'databricks' ? { catalog: 'main', schema: 'default', name: 't' } : object;
+    const preview = (await readTableImport(targetSessions, 'p', target, 'csv', { delimiter: ',', headers: true, createNew: 'infer' }))!;
+    expect(preview.newTable?.name).toBe('new_table');
+    expect(preview.targetColumns[0].type).toBe('BIGINT');
+    expect(create).not.toHaveBeenCalled(); expect(insert).not.toHaveBeenCalled();
+    const outcome = await importTable(targetSessions, preview.token, { id: 'id', name: 'name' }, false);
+    expect(outcome).toMatchObject({ status: 'ok', rows: 2, createdTable: { name: 'new_table' } });
+    expect(create).toHaveBeenCalledOnce(); expect(insert).toHaveBeenCalledOnce();
+  });
+  it('continues a SQL import after a definite statement error when requested', async () => {
+    const file = path.join(folder, 'ignore.sql');
+    await writeFile(file, 'INSERT INTO t VALUES (1); INSERT INTO t VALUES (2); INSERT INTO t VALUES (3);');
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    const preview = (await readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true }))!;
+    fetchSql.mockResolvedValueOnce({ rowsAffected: 1 }).mockRejectedValueOnce(new Error('Denied')).mockResolvedValueOnce({ rowsAffected: 1 });
+    expect(await importTable(sessions, preview.token, {}, false, { ignoreSqlErrors: true })).toMatchObject({ status: 'error', rows: 2, statements: 3, failedStatements: 1, failures: [{ statement: 2 }] });
+    expect(fetchSql).toHaveBeenCalledTimes(3);
+  });
+  it.each([mysqlDialect, postgresDialect, mssqlDialect, databricksDialect])('imports decimal commas and hex bytes on $driver', async (dialect) => {
+    const binaryStructure = { ...structure, columns: [
+      { ...structure.columns[0], name: 'amount', type: 'DECIMAL(20,4)', kind: 'number' },
+      { ...structure.columns[1], name: 'bytes', type: 'BINARY', kind: 'binary' },
+    ] };
+    const targetSessions = { ...sessions, get: () => ({ conn: { ...sessions.get('p').conn, driver: dialect.driver, dialect } }), structure: async () => binaryStructure } as unknown as SessionManager;
+    const file = path.join(folder, 'binary.csv');
+    await writeFile(file, 'amount;bytes\n1234567890123456,0001;0x00FF');
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    const preview = (await readTableImport(targetSessions, 'p', object, 'csv', { delimiter: ';', headers: true, decimal: ',' }))!;
+    expect(await importTable(targetSessions, preview.token, { amount: 'amount', bytes: 'bytes' }, false)).toMatchObject({ status: 'ok', rows: 1 });
+    expect(insert.mock.calls[0][1]).toMatchObject({ hexBinary: true, rows: [{ amount: { kind: 'value', value: '1234567890123456.0001' }, bytes: { kind: 'value', value: '00FF' } }] });
+  });
   it('reviews SQL dumps before execution and reports a partially completed script', async () => {
     const file = path.join(folder, 'input.sql');
     await writeFile(file, 'INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);');
@@ -214,6 +269,43 @@ describe('table file imports', () => {
     mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
     await expect(readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true })).rejects.toThrow(reason);
     expect(closeCursor).not.toHaveBeenCalled();
+    expect(fetchSql).not.toHaveBeenCalled();
+  });
+  it('imports a TablePlus MySQL dump with versioned session settings on one isolated connection', async () => {
+    const file = path.join(folder, 'tableplus.sql');
+    const dump = [
+      '-- TablePlus 5.6.0', '-- Database: source',
+      '/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;',
+      '/*!40101 SET NAMES utf8mb4 */;',
+      '/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;',
+      "/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;",
+      'CREATE TABLE child (id INT, parent_id INT REFERENCES parent (id));',
+      'INSERT INTO child VALUES (1, 2);',
+      'CREATE TABLE parent (id INT PRIMARY KEY);',
+      'INSERT INTO parent VALUES (2);',
+      '/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;',
+      '/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;',
+      '/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;',
+    ].join('\n');
+    await writeFile(file, dump);
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    const execute = vi.fn(async ({ sql }: { sql: string }) => sql.startsWith('INSERT') ? 1 : 0);
+    const isolate = vi.fn(async (_database, run) => run(execute));
+    const target = { ...sessions, get: () => ({ conn: { ...sessions.get('p').conn, withSqlDumpSession: isolate } }) } as unknown as SessionManager;
+    const preview = (await readTableImport(target, 'p', object, 'sql', { delimiter: ',', headers: true }))!;
+    expect(preview.statements).toBe(11);
+    expect(preview.sqlPreview).toContain('FOREIGN_KEY_CHECKS=0');
+    expect(isolate).not.toHaveBeenCalled();
+    expect(await importTable(target, preview.token, {}, false)).toMatchObject({ status: 'ok', rows: 2, statements: 11 });
+    expect(isolate).toHaveBeenCalledWith('demo', expect.any(Function));
+    expect(execute).toHaveBeenCalledTimes(11);
+    expect(closeCursor).not.toHaveBeenCalled();
+  });
+  it('rejects a standalone executable session command that switches databases', async () => {
+    const file = path.join(folder, 'switch.sql');
+    await writeFile(file, '/*!50000 USE demand */; INSERT INTO t VALUES (1);');
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [file] });
+    await expect(readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true })).rejects.toThrow('executable comments');
     expect(fetchSql).not.toHaveBeenCalled();
   });
   it('uses the selected database for old MySQL dumps and keeps the table names from the file', async () => {
@@ -268,7 +360,7 @@ describe('table file imports', () => {
 
     const preview = (await readTableImport(sessions, 'p', object, 'sql', { delimiter: ',', headers: true }))!;
     expect(preview.statements).toBe(count);
-    expect(preview.sqlPreview).toBe(line.slice(0, 20000));
+    expect(preview.sqlPreview).toBe(line.slice(0, 100000));
     expect(fetchSql).not.toHaveBeenCalled();
     fetchSql.mockResolvedValue({ rowsAffected: 1 });
     expect(await importTable(sessions, preview.token, {}, false)).toMatchObject({ status: 'ok', rows: count, statements: count });

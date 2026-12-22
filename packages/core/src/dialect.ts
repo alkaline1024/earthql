@@ -56,6 +56,13 @@ export abstract class Dialect {
     return placeholder;
   }
 
+  /** Bind binary bytes from the hexadecimal representation used by table exports. */
+  insertHexValueExpr(placeholder: string): string {
+    if (this.driver === 'postgres') return "decode(" + placeholder + ", 'hex')";
+    if (this.driver === 'mssql') return 'CONVERT(VARBINARY(MAX), ' + placeholder + ', 2)';
+    return 'UNHEX(' + placeholder + ')';
+  }
+
   gridUpdateMatch(column: ColumnInfo, placeholder: string, _compareOriginal: boolean): string {
     return `${this.quoteIdent(column.name)} = ${this.insertValueExpr(placeholder, column)}`;
   }
@@ -248,7 +255,12 @@ export abstract class Dialect {
             return this.insertValueExpr('CURRENT_TIMESTAMP', c);
           }
           params.push({ value: cell.value });
-          return this.insertValueExpr(this.placeholder(params.length - 1), c);
+          const placeholder = this.placeholder(params.length - 1);
+          if (spec.hexBinary && c.kind === 'binary') {
+            if (!/^(?:[0-9a-f]{2})*$/i.test(cell.value)) errors.push('Invalid hexadecimal value for ' + c.name + '.');
+            return this.insertHexValueExpr(placeholder);
+          }
+          return this.insertValueExpr(placeholder, c);
         })
         .join(', '),
     );

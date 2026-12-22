@@ -13,7 +13,7 @@ const INVOKE = new Set([
   'connection:open', 'connection:cancelOpen', 'connection:close',
   'connection:openSeparate', 'connection:reconnect', 'connection:closeProfile', 'connection:test',
   'meta:children', 'meta:structure', 'meta:privileges', 'meta:completion',
-  'data:browse', 'data:previewBrowse',
+  'data:browse', 'data:previewBrowse', 'data:distinctColumnCount', 'data:distinctColumnValues',
   'query:run', 'query:explain', 'query:cancel', 'query:more', 'query:closeCursor', 'query:saveFile', 'query:rowsAsInsert',
   'write:previewInsert', 'write:insert', 'write:previewCreate', 'write:create',
   'write:updateCells', 'write:deleteRows', 'write:saveGrid',

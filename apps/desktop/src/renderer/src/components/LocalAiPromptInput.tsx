@@ -1,4 +1,6 @@
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import type { EditorView } from '@codemirror/view';
+import { TextEditor } from './TextEditor';
 import { AI_INPUT_LIMIT } from '../../../shared/local-ai';
 import { useAppMessage } from '../app-language';
 import { activeTableMention, findAiTableMentions, type AiTableMention } from '../local-ai-table-mentions';
@@ -21,9 +23,8 @@ export function LocalAiPromptInput({ value, label, disabled = false, autoFocus =
 }) {
   const text = useAppMessage();
   const id = useId();
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<EditorView>(null);
   const list = useRef<HTMLDivElement>(null);
-  const caret = useRef<number>(undefined);
   const composing = useRef(false);
   const [mention, setMention] = useState<ReturnType<typeof activeTableMention>>(null);
   const [active, setActive] = useState(0);
@@ -32,18 +33,15 @@ export function LocalAiPromptInput({ value, label, disabled = false, autoFocus =
   const open = !!mention && !disabled;
 
   useEffect(() => {
-    if (caret.current === undefined) return;
-    input.current?.setSelectionRange(caret.current, caret.current);
-    caret.current = undefined;
-  }, [value]);
-
-  useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
 
-  function updateMention(element: HTMLTextAreaElement) {
-    if (composing.current || caret.current !== undefined) return;
-    const next = activeTableMention(element.value, element.selectionStart, element.selectionEnd);
+  function updateMention(view: EditorView) {
+    if (composing.current) return;
+    const { selection, doc } = view.state;
+    const next = selection.ranges.length === 1
+      ? activeTableMention(doc.toString(), selection.main.from, selection.main.to)
+      : null;
     if (next?.start === mention?.start && next?.end === mention?.end && next?.query === mention?.query) return;
     setMention(next);
     setActive(0);
@@ -51,24 +49,27 @@ export function LocalAiPromptInput({ value, label, disabled = false, autoFocus =
   }
 
   function openTableList() {
-    const element = input.current;
-    if (!element || disabled || composing.current) return;
-    const current = activeTableMention(value, element.selectionStart, element.selectionEnd);
+    const view = input.current;
+    if (!view || disabled || composing.current) return;
+    const { selection, doc } = view.state;
+    const currentValue = doc.toString();
+    const current = activeTableMention(currentValue, selection.main.from, selection.main.to);
     if (current) {
-      element.focus();
+      if (selection.ranges.length > 1) view.dispatch({ selection: selection.main });
+      view.focus();
       setMention(current);
     } else {
-      const at = element.selectionEnd;
-      const before = value.slice(0, at);
-      const after = value.slice(at);
+      const at = selection.main.to;
+      const before = currentValue.slice(0, at);
+      const after = currentValue.slice(at);
       const prefix = before && !/[\s([{,]$/.test(before) ? ' @' : '@';
       const separator = /^[\p{L}\p{M}\p{N}_$.]/u.test(after) ? ' ' : '';
       const next = before + prefix + separator + after;
       if (next.length > AI_INPUT_LIMIT) return;
-      caret.current = before.length + prefix.length;
-      element.focus();
-      setMention(activeTableMention(next, caret.current, caret.current));
-      onChange(next);
+      const caret = before.length + prefix.length;
+      view.focus();
+      view.dispatch({ changes: { from: at, insert: prefix + separator }, selection: { anchor: caret }, userEvent: 'input' });
+      setMention(activeTableMention(next, caret, caret));
     }
     setActive(0);
     onSearch();
@@ -77,58 +78,57 @@ export function LocalAiPromptInput({ value, label, disabled = false, autoFocus =
   useImperativeHandle(ref, () => ({ openTableList }));
 
   function choose(table: AiTableMention) {
-    if (!mention || disabled) return false;
-    const suffix = value.slice(mention.end);
+    const view = input.current;
+    if (!view || !mention || disabled) return false;
+    const currentValue = view.state.doc.toString();
+    const suffix = currentValue.slice(mention.end);
     const hasSpace = /^[ \t]/.test(suffix);
     const replacement = '@' + table.token + (hasSpace ? '' : ' ');
-    const next = value.slice(0, mention.start) + replacement + suffix;
+    const next = currentValue.slice(0, mention.start) + replacement + suffix;
     if (next.length > AI_INPUT_LIMIT) return false;
-    caret.current = mention.start + replacement.length + Number(hasSpace);
+    const caret = mention.start + replacement.length + Number(hasSpace);
+    view.dispatch({ changes: { from: mention.start, to: mention.end, insert: replacement }, selection: { anchor: caret }, userEvent: 'input' });
     setMention(null);
     setActive(0);
-    if (next === value) {
-      input.current?.setSelectionRange(caret.current, caret.current);
-      caret.current = undefined;
-    }
-    onChange(next);
     return true;
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing || composing.current || event.metaKey || event.ctrlKey || event.altKey) return;
+  function handleKeyDown(event: KeyboardEvent, view: EditorView): boolean {
+    if (event.isComposing || composing.current || event.metaKey || event.ctrlKey || event.altKey) return false;
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
-      if (event.repeat) return;
+      if (event.repeat) return true;
       if (selected >= 0) choose(options[selected]);
-      else event.currentTarget.form?.requestSubmit();
-      return;
+      else view.contentDOM.closest('form')?.requestSubmit();
+      return true;
     }
 
-    if (!open) return;
+    if (!open || view.state.selection.ranges.length > 1) return false;
     if (event.key === 'Escape') {
       event.stopPropagation();
-      event.preventDefault();
       setMention(null);
-    } else if (event.key === 'Tab' && selected >= 0 && !event.shiftKey) {
-      if (choose(options[selected])) event.preventDefault();
-    } else if (options.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.shiftKey) {
-      event.preventDefault();
-      setActive((selected + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length);
+      return true;
     }
+    if (event.key === 'Tab' && selected >= 0 && !event.shiftKey) return choose(options[selected]);
+    if (options.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.shiftKey) {
+      setActive((selected + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length);
+      return true;
+    }
+    return false;
   }
 
   return (
     <div className="local-ai-prompt col">
-      <textarea ref={input} id={id} aria-label={label} className="textarea" rows={3} maxLength={AI_INPUT_LIMIT} value={value} disabled={disabled}
-        autoFocus={autoFocus}
-        placeholder={text('localAiPromptInput.typeToFindATable')} aria-autocomplete="list" aria-controls={open && options.length ? id + '-tables' : undefined}
-        aria-activedescendant={open && selected >= 0 ? id + '-table-' + selected : undefined}
-        onChange={(event) => { onChange(event.target.value); updateMention(event.target); }}
-        onSelect={(event) => updateMention(event.currentTarget)}
-        onFocus={(event) => updateMention(event.currentTarget)}
+      <TextEditor editorRef={input} id={id} label={label} className="textarea" rows={3} maxLength={AI_INPUT_LIMIT} value={value} disabled={disabled}
+        autoFocus={autoFocus} initialSelection="end"
+        placeholder={text('localAiPromptInput.typeToFindATable')} ariaAutocomplete="list" ariaControls={open && options.length ? id + '-tables' : undefined}
+        ariaActiveDescendant={open && selected >= 0 ? id + '-table-' + selected : undefined}
+        onChange={onChange}
+        onUpdate={(update) => { if (update.view.hasFocus && (update.docChanged || update.selectionSet)) updateMention(update.view); }}
+        onFocus={updateMention}
         onBlur={() => setMention(null)}
         onCompositionStart={() => { composing.current = true; setMention(null); }}
-        onCompositionEnd={(event) => { composing.current = false; updateMention(event.currentTarget); }}
+        onCompositionEnd={(view) => { composing.current = false; updateMention(view); }}
         onKeyDown={handleKeyDown} />
       {open && (
         <div className="toolbar-menu local-ai-table-menu" onMouseDown={(event) => event.preventDefault()}>

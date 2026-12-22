@@ -18,7 +18,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { getFocusedWindow: () => ({ webContents: { send: dialogs.send } }) }, dialog: dialogs,
 }));
 
-it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip', 'legacy SQL', 'direct copy'])(
+it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip', 'legacy SQL', 'TablePlus SQL', 'TablePlus real exports', 'direct copy'])(
   'copies only to the selected demand_dev database using %s', async (format) => {
   const directory = await mkdtemp(path.join(tmpdir(), 'eq-mysql-'));
   const socketPath = path.join(directory, 'mysql.sock');
@@ -61,6 +61,10 @@ it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip',
         await admin.query('INSERT INTO demand_dev.items VALUES (42)');
         const sessions = { get: (id: string) => ({ conn: session(id) }), structure: (id: string, object: ObjectPath) => session(id).getStructure(object),
           errorFor: (id: string, error: unknown) => session(id).classifyError(error) } as unknown as SessionManager;
+        if (format === 'TablePlus real exports') {
+          await exerciseTablePlusExports(admin, sessions, directory);
+          return;
+        }
         if (format === 'direct copy') {
           const limited = connection('limited', 'copy_target', 'demand_dev');
           try { await exerciseDirectCopy(admin, source, limited); }
@@ -74,14 +78,24 @@ it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip',
         }], { format: 'sql', gzip: true, suggestedName: 'items', delimiter: ',', quote: 'needed', lineBreak: '\n',
           decimal: '.', headers: true, nullToEmpty: true, replaceLineBreaks: false, bom: false });
         expect(result).toMatchObject({ status: 'ok', rows: 1 });
-        const legacy = format === 'legacy SQL';
+        const tablePlus = format === 'TablePlus SQL';
+        const legacy = format === 'legacy SQL' || tablePlus;
         const input = legacy ? path.join(directory, 'legacy.sql') : file;
         if (legacy) {
           await writeFile(input, [
-            '-- EarthQL export: demand.items',
+            tablePlus ? '-- TablePlus SQL dump: demand.items' : '-- EarthQL export: demand.items',
+            ...(tablePlus ? [
+              '/*!40101 SET NAMES utf8mb4 */;',
+              '/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;',
+              "/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;",
+            ] : []),
             'DROP TABLE IF EXISTS `demand`.`items`;',
             'CREATE TABLE `items` (id INT PRIMARY KEY);',
             'INSERT INTO `demand`.`items` (id) VALUES (1);',
+            ...(tablePlus ? [
+              '/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;',
+              '/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;',
+            ] : []),
           ].join('\n'));
         }
         dialogs.showOpenDialog.mockResolvedValue({ filePaths: [input] });
@@ -94,7 +108,7 @@ it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip',
         expect(preview?.sqlPreview).toContain(`INSERT INTO ${table}`);
         expect(preview?.sqlPreview).not.toContain('`demand`.`items`');
         expect((await admin.query('SELECT * FROM demand_dev.items'))[0]).toEqual([{ old_column: 42 }]);
-        expect(await importTable(sessions, preview!.token, {}, false)).toMatchObject({ status: 'ok', statements: 3 });
+        expect(await importTable(sessions, preview!.token, {}, false)).toMatchObject({ status: 'ok', statements: tablePlus ? 8 : 3 });
         expect((await admin.query('SELECT * FROM demand_dev.items'))[0]).toEqual([{ id: 1 }]);
         expect((await admin.query('SELECT * FROM demand.items ORDER BY id'))[0]).toEqual([{ id: 1 }, { id: 99 }]);
         if (!legacy) {
@@ -171,6 +185,78 @@ it.skipIf(spawnSync('mysqld', ['--version']).status !== 0).each(['current gzip',
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+/** Files captured directly from TablePlus 27.5.0 (862) on the generated four-row MySQL fixture. */
+async function exerciseTablePlusExports(admin: mysql.Connection, sessions: SessionManager, directory: string) {
+  const fixture = path.join(import.meta.dirname, 'fixtures', 'tableplus-27.5');
+  const target = { database: 'demand_dev', name: 'sample' };
+  const importFile = async (file: string, format: 'csv' | 'json' | 'sql', object: ObjectPath) => {
+    dialogs.showOpenDialog.mockResolvedValue({ filePaths: [file] });
+    const preview = (await readTableImport(sessions, 'target', object, format, { headers: true, delimiter: ',', csvNulls: 'literal' }))!;
+    const mapping = Object.fromEntries(preview.columns.map((column) => [column, column]));
+    expect(await importTable(sessions, preview.token, mapping, false)).toMatchObject({ status: 'ok', rows: 4 });
+  };
+  await importFile(path.join(fixture, 'sample.sql'), 'sql', target);
+  const select = (table: string) => admin.query("SELECT CAST(id AS CHAR) id, HEX(label) label, HEX(details) details, CAST(amount AS CHAR) amount, CAST(happened AS CHAR) happened, HEX(payload) payload, CAST(document AS CHAR) document, active FROM " + table + " ORDER BY id");
+  const [original] = await select('demand_dev.sample');
+  expect(original).toMatchObject([
+    { id: '9223372036854775807', amount: '12345678901234567890.123456789012345678', payload: '00FF414243' },
+    { id: '9223372036854775808', label: '', details: '4E554C4C', payload: '' },
+    { id: '9223372036854775809', label: '4E554C4C', details: null, payload: null },
+    { id: '9223372036854775810', label: null, details: '', payload: 'ABCD' },
+  ]);
+  for (const format of ['csv', 'json'] as const) {
+    const table = 'from_' + format;
+    await admin.query('CREATE TABLE demand_dev.' + table + ' LIKE demand_dev.sample');
+    await importFile(path.join(fixture, 'sample.' + format), format, { ...target, name: table });
+    const [actual] = await select('demand_dev.' + table);
+    if (format === 'json') expect(actual).toEqual(original);
+    else {
+      // TablePlus emitted both the literal string NULL and SQL NULL as the same unquoted token.
+      const expected = (original as mysql.RowDataPacket[]).map((row) => ({ ...row }));
+      expected[1].details = null; expected[2].label = null;
+      expect(actual).toEqual(expected);
+    }
+  }
+  // EarthQL must preserve all fields when it exports CSV and JSON and reads them back itself.
+  for (const format of ['csv', 'json', 'sql'] as const) {
+    const file = path.join(directory, 'earthql.' + format);
+    dialogs.showSaveDialog.mockResolvedValue({ filePath: file });
+    expect(await exportTables(sessions, 'format-' + format, 'target', [{ object: target, data: true, structure: format === 'sql', drop: format === 'sql' }], {
+      format, suggestedName: 'earthql', delimiter: ',', quote: 'needed', lineBreak: '\n', decimal: '.', headers: true, nullToEmpty: false, replaceLineBreaks: false, bom: false, gzip: false,
+    })).toMatchObject({ status: 'ok', rows: 4 });
+    const table = 'roundtrip_' + format;
+    if (format === 'sql') {
+      await admin.query('CREATE DATABASE sql_roundtrip');
+      await importFile(file, 'sql', { database: 'sql_roundtrip', name: 'sample' });
+      expect((await select('sql_roundtrip.sample'))[0]).toEqual(original);
+    } else {
+      await admin.query('CREATE TABLE demand_dev.' + table + ' LIKE demand_dev.sample');
+      await importFile(file, format, { ...target, name: table });
+      expect((await select('demand_dev.' + table))[0]).toEqual(original);
+    }
+  }
+  // MySQL AUTO_INCREMENT is writable, including an explicit zero from a TablePlus dump.
+  await admin.query('CREATE TABLE demand_dev.identity_source (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');
+  const identityCsv = path.join(directory, 'identity.csv');
+  await writeFile(identityCsv, 'id,name\n0,zero\n5,five');
+  dialogs.showOpenDialog.mockResolvedValue({ filePaths: [identityCsv] });
+  const identityTarget = { database: 'demand_dev', name: 'identity_source' };
+  const identityPreview = (await readTableImport(sessions, 'target', identityTarget, 'csv', { headers: true, delimiter: ',' }))!;
+  expect(identityPreview.targetColumns[0].generated).toBe(false);
+  expect(await importTable(sessions, identityPreview.token, { id: 'id', name: 'name' }, false)).toMatchObject({ status: 'ok', rows: 2 });
+  expect((await admin.query('SELECT * FROM demand_dev.identity_source ORDER BY id'))[0]).toEqual([{ id: 0, name: 'zero' }, { id: 5, name: 'five' }]);
+  const identityDump = path.join(directory, 'identity.sql');
+  dialogs.showSaveDialog.mockResolvedValue({ filePath: identityDump });
+  expect(await exportTables(sessions, 'identity-sql', 'target', [{ object: identityTarget, data: true, structure: true, drop: true }], {
+    format: 'sql', suggestedName: 'identity', delimiter: ',', quote: 'needed', lineBreak: '\n', decimal: '.', headers: true, nullToEmpty: false, replaceLineBreaks: false, bom: false, gzip: false,
+  })).toMatchObject({ status: 'ok', rows: 2 });
+  dialogs.showOpenDialog.mockResolvedValue({ filePaths: [identityDump] });
+  const restored = (await readTableImport(sessions, 'target', { database: 'sql_roundtrip', name: 'identity_source' }, 'sql', { headers: true, delimiter: ',' }))!;
+  expect(await importTable(sessions, restored.token, {}, false)).toMatchObject({ status: 'ok', rows: 2 });
+  expect((await admin.query('SELECT * FROM sql_roundtrip.identity_source ORDER BY id'))[0]).toEqual([{ id: 0, name: 'zero' }, { id: 5, name: 'five' }]);
+
+}
 
 async function exerciseDirectCopy(admin: mysql.Connection, source: ReturnType<typeof mysqlDriver.connect>, target: ReturnType<typeof mysqlDriver.connect>) {
   for (const db of ['demand', 'demand_dev']) {

@@ -75,12 +75,12 @@ function isPlainObject(v: object): boolean {
 export function kindFromTypeName(typeName: string): ValueKind {
   const t = typeName.toLowerCase();
   if (/^(bool|boolean|bit)\b/.test(t)) return 'bool';
-  if (/(int|serial|numeric|decimal|real|double|float|money|number|long|short|byte)/.test(t) && !/interval|point/.test(t))
-    return 'number';
   if (/(timestamp|datetime|date|time|interval|year)/.test(t)) return 'date';
   if (/(binary|blob|bytea|image|varbinary)/.test(t)) return 'binary';
   if (/json/.test(t)) return 'json';
   if (/(char|text|string|uuid|xml|enum|set|name|citext|uniqueidentifier|clob)/.test(t)) return 'text';
+  if (/(int|serial|numeric|decimal|real|double|float|money|number|long|short|byte)/.test(t) && !/interval|point/.test(t))
+    return 'number';
   return 'other';
 }
 
